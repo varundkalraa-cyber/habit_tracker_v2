@@ -1,0 +1,17 @@
+# Virtual environment
+Lib/
+Scripts/
+include/
+pyvenv.cfg
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# IDE
+.idea/
+.vscode/
+
+# Database
+*.db
