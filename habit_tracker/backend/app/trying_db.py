@@ -1,18 +1,19 @@
-# Import models first so Base knows about them
+# The purpose of this file is to run CRUD tests to verify if tables are actually working or not.
+from database.db import SessionLocal
 from models.users import User
-from models.domains import Domain
-from models.tasks import Task
-from models.daily_logs import DailyLog
-from models.domain_results import DomainResult
-from models.secondary import Secondary
-from models.secondary_tasks import secondary_tasks
 
-# Now import engine
-from database.db import engine
-from sqlalchemy import inspect
-from database.base import Base
-Base.metadata.create_all(bind=engine)
+## create functions for User tables.
 
-inspector = inspect(engine)
-tables = inspector.get_table_names()
-print("Tables created:", tables)
+with SessionLocal() as session:
+    def create_test_user(session):
+        user = User(
+            username="domain_test_user",
+            password_hash="fake_hash"
+        )
+
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+        return user
+    create_test_user(session)

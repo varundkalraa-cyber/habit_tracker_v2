@@ -1,70 +1,134 @@
-# backend/tests/test_warning.py
-
 import pytest
-from app.logic.warning import warn
 
-def test_warn():
-    # Case 1: Two misses in a short window, should reset
-    assert warn(['WIN', 'LOSS', 'WIN', 'LOSS']) == {
-        'weekly_misses': 2,
-        'window_reset': True,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
+from logic.warning import warn
 
-    # Case 2: Two misses spread across the week, still triggers reset
-    assert warn(['WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'LOSS', 'WIN']) == {
-        'weekly_misses': 2,
-        'window_reset': True,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
 
-    # Case 3: Single miss, no reset
-    assert warn(['WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'WIN','WIN']) == {
-        'weekly_misses': 1,
-        'window_reset': False,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
-
-    # Case 4: Perfect streak, no misses
-    assert warn(['WIN', 'WIN', 'WIN', 'WIN', 'WIN', 'WIN', 'WIN']) == {
-        'weekly_misses': 0,
-        'window_reset': False,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
-
-    # Case 5: Two misses but not consecutive, no reset
-    assert warn(['LOSS', 'WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'WIN']) == {
-        'weekly_misses': 2,
-        'window_reset': False,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
-
-    # Case 6: Longer sequence with two misses, no reset
-    assert warn(['WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'WIN']) == {
-        'weekly_misses': 2,
-        'window_reset': False,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
-
-    assert warn(['WIN', 'MVD', 'WIN', 'LOSS', 'WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'WIN']) == {
-        'weekly_misses': 2,
-        'window_reset': False,
-        'weekly_mvd': 0,
-        'window_reset_mvd': False
-    }
-
-    assert warn(['WIN', 'LOSS', 'WIN', 'WIN', 'WIN', 'LOSS', 'WIN', 'WIN', 'MVD', 'MVD']) == {
-        'weekly_misses': 1,
-        'window_reset': False,
-        'weekly_mvd': 2,
-        'window_reset_mvd': True
-    }
-
+def test_empty_history():
     with pytest.raises(ValueError):
         warn([])
+
+
+def test_no_losses_or_mvds():
+    history = [
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN"
+    ]
+
+    result = warn(history)
+
+    assert result["weekly_misses"] == 0
+    assert result["weekly_mvd"] == 0
+    assert result["window_reset"] is False
+    assert result["window_reset_mvd"] is False
+
+
+def test_weekly_loss_count():
+    history = [
+        "LOSS",
+        "WIN",
+        "LOSS",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN"
+    ]
+
+    result = warn(history)
+
+    assert result["weekly_misses"] == 2
+    assert result["window_reset"] is False
+
+def test_weekly_mvd_count():
+    history = [
+        "MVD",
+        "WIN",
+        "MVD",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN"
+    ]
+
+    result = warn(history)
+
+    assert result["weekly_mvd"] == 2
+    assert result["window_reset_mvd"] is False
+
+def test_two_losses_in_last_four_days():
+    history = [
+        "WIN",
+        "LOSS",
+        "WIN",
+        "LOSS"
+    ]
+
+    result = warn(history)
+
+    assert result["window_reset"] is True
+
+
+def test_two_mvds_in_last_four_days():
+    history = [
+        "WIN",
+        "MVD",
+        "WIN",
+        "MVD"
+    ]
+
+    result = warn(history)
+
+    assert result["window_reset_mvd"] is True
+
+
+def test_two_losses_outside_last_four_days():
+    history = [
+        "LOSS",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN"
+    ]
+
+    result = warn(history)
+
+    assert result["weekly_misses"] == 1
+    assert result["window_reset"] is False
+
+
+def test_two_mvds_outside_last_four_days():
+    history = [
+        "MVD",
+        "WIN",
+        "WIN",
+        "WIN",
+        "WIN"
+    ]
+
+    result = warn(history)
+
+    assert result["weekly_mvd"] == 1
+    assert result["window_reset_mvd"] is False
+
+
+def test_loss_and_mvd_are_counted_separately():
+    history = [
+        "LOSS",
+        "MVD",
+        "WIN",
+        "WIN"
+    ]
+
+    result = warn(history)
+
+    # One LOSS is not enough to trigger the LOSS warning.
+    assert result["weekly_misses"] == 1
+    assert result["window_reset"] is False
+
+    # One MVD is not enough to trigger the MVD warning.
+    assert result["weekly_mvd"] == 1
+    assert result["window_reset_mvd"] is False

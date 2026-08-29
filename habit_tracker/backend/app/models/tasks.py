@@ -1,5 +1,6 @@
 from datetime import datetime
-from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, func
+
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base
@@ -9,7 +10,6 @@ class Task(Base):
     __tablename__ = "tasks"
 
     task_id: Mapped[int] = mapped_column(
-        Integer,
         primary_key=True,
         index=True
     )
@@ -21,27 +21,42 @@ class Task(Base):
 
     is_mvd: Mapped[bool] = mapped_column(
         Boolean,
-        default=False
+        default=False,
+        nullable=False
     )
 
     is_active: Mapped[bool] = mapped_column(
         Boolean,
-        default=True
+        default=True,
+        nullable=False
     )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=datetime.utcnow,   # Python-side default
+        default=datetime.utcnow
     )
 
     domain_id: Mapped[int] = mapped_column(
-        Integer,
         ForeignKey("domains.domain_id"),
         nullable=False
     )
 
     user_id: Mapped[int] = mapped_column(
-        Integer,
         ForeignKey("users.user_id"),
         nullable=False
+    )
+
+    daily_logs: Mapped[list["DailyLog"]] = relationship(
+        back_populates="task"
+    )
+
+    domain: Mapped["Domain"] = relationship(
+        back_populates="tasks"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "length(trim(description)) > 0",
+            name="description_not_blank"
+        ),
     )

@@ -1,25 +1,44 @@
-from sqlalchemy import Boolean, String, Date, ForeignKey
-from sqlalchemy.orm import Mapped, mapped_column
+from datetime import date
+
+from sqlalchemy import String, Date, ForeignKey, CheckConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from database.base import Base
 
-from datetime import datetime
 
 class DomainResult(Base):
     __tablename__ = "domain_results"
 
-    domain_id: Mapped[int]= mapped_column(
+    domain_id: Mapped[int] = mapped_column(
         ForeignKey("domains.domain_id"),
-        primary_key=True
-    )
-
-    date: Mapped[Date] = mapped_column(
-        Date,
-        primary_key=True
+        primary_key=True,
+        nullable=False
     )
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.user_id"),
-        primary_key=True
+        primary_key=True,
+        nullable=False
     )
 
-    status: Mapped[str]= mapped_column(String(30),nullable=False)
+    date: Mapped[date] = mapped_column(
+        Date,
+        primary_key=True,
+        nullable=False
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('WIN', 'LOSS', 'MVD')",
+            name="valid_domain_result_status"
+        ),
+    )
+
+    domain: Mapped["Domain"] = relationship(
+        back_populates="results"
+    )

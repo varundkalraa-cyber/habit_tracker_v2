@@ -1,28 +1,49 @@
-# streak breaks if we see 2 mvd/miss in 4day window
-# streak is calculated in reverse until it breaks due to this rule above
+# Streak is calculated separately for each domain.
+#
+# Rule:
+# If 2 non-WIN results (LOSS or MVD) occur within a
+# 4-day window, the streak resets.
+#
+# Example:
+# WIN -> LOSS -> WIN -> MVD
+#              ^          ^
+#        2 non-WIN results
+#        within 4 days
+#        -> streak resets
+
+
 def streak(hist):
     current_streak = 0
-    reset_point = 0  # window can't look before this index
+    reset_point = 0  # The sliding window cannot look before this point.
 
     for i in range(len(hist)):
         day = hist[i]
 
-        window_start = max(reset_point, i - 3)  # <-- key change
-        window = hist[window_start: i + 1]
+        # Look at the current day + previous 3 days.
+        # reset_point prevents already-reset days from being
+        # considered in a new window.
+        window_start = max(reset_point, i - 3)
+        window = hist[window_start:i + 1]
 
-        losses_in_window = len([x for x in window if x == "LOSS"])
-        mvds_in_window   = len([x for x in window if x == "MVD"])
+        # LOSS and MVD are both considered non-WIN results.
+        non_wins_in_window = sum(
+            1 for result in window
+            if result in ("LOSS", "MVD")
+        )
 
-        if losses_in_window >= 2 or mvds_in_window >= 2:
+        # Two non-WIN results within the 4-day window
+        # break the streak.
+        if non_wins_in_window >= 2:
             current_streak = 0
-            reset_point = i + 1  # next day starts a clean window
+            reset_point = i + 1
 
+        # Only WIN increases the streak.
         if day == "WIN":
             current_streak += 1
-        elif day == "LOSS":
+
+        elif day in ("LOSS", "MVD"):
             pass
-        elif day == "MVD":
-            pass
+
         else:
             raise ValueError(
                 f"Invalid value '{day}'. Expected WIN, LOSS, or MVD."
@@ -30,13 +51,22 @@ def streak(hist):
 
     return {
         "current_streak": current_streak,
-        "misses": len(
-            [x for x in hist if x == "LOSS"]
+
+        # Total LOSS count in the entire history.
+        "misses": sum(
+            1 for result in hist
+            if result == "LOSS"
         ),
-        "misses_in_week": len(
-            [x for x in hist[-7:] if x == "LOSS"]
+
+        # LOSS count in the most recent 7 days.
+        "misses_in_week": sum(
+            1 for result in hist[-7:]
+            if result == "LOSS"
         ),
-        "mvd_in_week": len(
-            [x for x in hist[-7:] if x == "MVD"]
+
+        # MVD count in the most recent 7 days.
+        "mvd_in_week": sum(
+            1 for result in hist[-7:]
+            if result == "MVD"
         )
     }
