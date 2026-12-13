@@ -36,7 +36,8 @@ def test_valid_day_creation_and_schema_boundaries(db_session):
     assert day.notes == "High focus morning, tired evening"
     assert day.created_at is not None
 
-    # Timezone-aware UTC default
+    # Timezone-aware UTC column and default
+    assert Day.__table__.c.created_at.type.timezone is True
     generated = Day.__table__.c.created_at.default.arg(None)
     assert generated.tzinfo is timezone.utc
 
