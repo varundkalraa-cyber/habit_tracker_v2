@@ -1,6 +1,6 @@
 import pytest
 
-from logic.warning import warn
+from app.logic.warning import warn
 
 
 def test_empty_history():

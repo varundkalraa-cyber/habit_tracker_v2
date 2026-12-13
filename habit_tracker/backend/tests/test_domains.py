@@ -2,14 +2,8 @@ from uuid import uuid4
 
 from sqlalchemy.exc import IntegrityError
 
-from database.db import SessionLocal, engine
-from database.base import Base
-
-from models.users import User
-from models.domains import Domain
-
-
-Base.metadata.create_all(bind=engine)
+from app.models.users import User
+from app.models.domains import Domain
 
 
 def create_test_user(session):
@@ -25,136 +19,136 @@ def create_test_user(session):
     return user
 
 
-def test_valid_domain():
-    with SessionLocal() as session:
+def test_valid_domain(db_session):
+    session = db_session
 
-        user = create_test_user(session)
+    user = create_test_user(session)
 
-        domain = Domain(
-            domain_name="Test Coding",
-            description="Domain created for testing",
-            user_id=user.user_id
-        )
+    domain = Domain(
+        domain_name="Test Coding",
+        description="Domain created for testing",
+        user_id=user.user_id
+    )
 
-        session.add(domain)
-        session.commit()
-        session.refresh(domain)
+    session.add(domain)
+    session.commit()
+    session.refresh(domain)
 
-        assert domain.domain_id is not None
-        assert domain.created_at is not None
-        assert domain.is_primary is False
-        assert domain.user_id == user.user_id
+    assert domain.domain_id is not None
+    assert domain.created_at is not None
+    assert domain.is_primary is False
+    assert domain.user_id == user.user_id
 
-        print("[PASS] Valid domain creation")
-
-
-def test_null_domain_name():
-    with SessionLocal() as session:
-
-        user = create_test_user(session)
-
-        domain = Domain(
-            domain_name=None,
-            description="Should fail",
-            user_id=user.user_id
-        )
-
-        session.add(domain)
-
-        try:
-            session.commit()
-
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] NULL domain_name rejected")
-            return
-
-        raise AssertionError(
-            "NULL domain_name was accepted"
-        )
+    print("[PASS] Valid domain creation")
 
 
-def test_null_user_id():
-    with SessionLocal() as session:
+def test_null_domain_name(db_session):
+    session = db_session
 
-        domain = Domain(
-            domain_name="Invalid User Domain",
-            description="Should fail",
-            user_id=None
-        )
+    user = create_test_user(session)
 
-        session.add(domain)
+    domain = Domain(
+        domain_name=None,
+        description="Should fail",
+        user_id=user.user_id
+    )
 
-        try:
-            session.commit()
+    session.add(domain)
 
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] NULL user_id rejected")
-            return
-
-        raise AssertionError(
-            "NULL user_id was accepted"
-        )
-
-
-def test_invalid_user_id():
-    with SessionLocal() as session:
-
-        domain = Domain(
-            domain_name="Ghost Domain",
-            description="Should fail",
-            user_id=999999
-        )
-
-        session.add(domain)
-
-        try:
-            session.commit()
-
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] Nonexistent user_id rejected")
-            return
-
-        raise AssertionError(
-            "Nonexistent user_id was accepted"
-        )
-
-
-def test_nullable_description():
-    with SessionLocal() as session:
-
-        user = create_test_user(session)
-
-        domain = Domain(
-            domain_name="No Description",
-            description=None,
-            user_id=user.user_id
-        )
-
-        session.add(domain)
+    try:
         session.commit()
 
-        assert domain.domain_id is not None
+    except IntegrityError:
+        session.rollback()
+        print("[PASS] NULL domain_name rejected")
+        return
 
-        print("[PASS] NULL description accepted")
+    raise AssertionError(
+        "NULL domain_name was accepted"
+    )
 
 
-def test_domain_user_relationship():
-    with SessionLocal() as session:
+def test_null_user_id(db_session):
+    session = db_session
 
-        user = create_test_user(session)
+    domain = Domain(
+        domain_name="Invalid User Domain",
+        description="Should fail",
+        user_id=None
+    )
 
-        domain = Domain(
-            domain_name="Relationship Test",
-            user_id=user.user_id
-        )
+    session.add(domain)
 
-        session.add(domain)
+    try:
         session.commit()
 
-        assert domain.user.user_id == user.user_id
-        assert domain.user.username == user.username
+    except IntegrityError:
+        session.rollback()
+        print("[PASS] NULL user_id rejected")
+        return
 
-        print("[PASS] Domain -> User relationship works")
+    raise AssertionError(
+        "NULL user_id was accepted"
+    )
+
+
+def test_invalid_user_id(db_session):
+    session = db_session
+
+    domain = Domain(
+        domain_name="Ghost Domain",
+        description="Should fail",
+        user_id=999999
+    )
+
+    session.add(domain)
+
+    try:
+        session.commit()
+
+    except IntegrityError:
+        session.rollback()
+        print("[PASS] Nonexistent user_id rejected")
+        return
+
+    raise AssertionError(
+        "Nonexistent user_id was accepted"
+    )
+
+
+def test_nullable_description(db_session):
+    session = db_session
+
+    user = create_test_user(session)
+
+    domain = Domain(
+        domain_name="No Description",
+        description=None,
+        user_id=user.user_id
+    )
+
+    session.add(domain)
+    session.commit()
+
+    assert domain.domain_id is not None
+
+    print("[PASS] NULL description accepted")
+
+
+def test_domain_user_relationship(db_session):
+    session = db_session
+
+    user = create_test_user(session)
+
+    domain = Domain(
+        domain_name="Relationship Test",
+        user_id=user.user_id
+    )
+
+    session.add(domain)
+    session.commit()
+
+    assert domain.user.user_id == user.user_id
+    assert domain.user.username == user.username
+
+    print("[PASS] Domain -> User relationship works")

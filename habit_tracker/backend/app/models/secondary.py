@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from sqlalchemy import String, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from database.base import Base
+from app.database.base import Base
 
 class Secondary(Base):
     __tablename__ = "secondary_domains"

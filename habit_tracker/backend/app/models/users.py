@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import String, DateTime, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from database.base import Base
+from app.database.base import Base
 
 
 class User(Base):

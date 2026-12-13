@@ -1,4 +1,4 @@
-from logic.compute_day_result import compute_domain
+from app.logic.compute_day_result import compute_domain
 
 # test_compute_day_result.py
 import pytest

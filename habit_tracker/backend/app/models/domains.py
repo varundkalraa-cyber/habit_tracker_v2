@@ -3,7 +3,7 @@ from datetime import date, timezone, datetime
 from sqlalchemy import String, Date, ForeignKey, CheckConstraint, Boolean, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
 
-from database.base import Base
+from app.database.base import Base
 from sqlalchemy.orm import relationship
 class Domain(Base):
     __tablename__ = "domains"

@@ -3,7 +3,7 @@ from datetime import date
 from sqlalchemy import Boolean, String, Date, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from database.base import Base
+from app.database.base import Base
 
 
 class DailyLog(Base):

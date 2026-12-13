@@ -1,19 +1,13 @@
 from datetime import date
-
-from sqlalchemy.exc import IntegrityError
-
-from database.db import SessionLocal, engine
-from database.base import Base
-
 from uuid import uuid4
 
-from models.users import User
-from models.domains import Domain
-from models.tasks import Task
-from models.daily_logs import DailyLog
+import pytest
+from sqlalchemy.exc import IntegrityError
 
-
-Base.metadata.create_all(bind=engine)
+from app.models.daily_logs import DailyLog
+from app.models.domains import Domain
+from app.models.tasks import Task
+from app.models.users import User
 
 
 def create_test_user(session):
@@ -53,265 +47,220 @@ def create_test_task(session, user):
     return task
 
 
-def test_valid_daily_log():
-    with SessionLocal() as session:
+def test_valid_daily_log(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-        user = create_test_user(session)
-        task = create_test_task(session, user)
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=date.today(),
+        completed=True,
+        feedback="Completed successfully"
+    )
 
-        log = DailyLog(
-            user_id=user.user_id,
-            task_id=task.task_id,
-            date=date.today(),
-            completed=True,
-            feedback="Completed successfully"
-        )
+    db_session.add(log)
+    db_session.commit()
 
-        session.add(log)
-        session.commit()
+    assert log.task_id == task.task_id
+    assert log.date == date.today()
+    assert log.completed is True
+    assert log.feedback == "Completed successfully"
 
-        assert log.task_id == task.task_id
-        assert log.date == date.today()
-        assert log.completed is True
-        assert log.feedback == "Completed successfully"
 
-        print("[PASS] Valid DailyLog creation")
+def test_null_task_id(db_session):
+    user = create_test_user(db_session)
 
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=None,
+        date=date.today(),
+        completed=True
+    )
 
-def test_null_task_id():
-    with SessionLocal() as session:
+    db_session.add(log)
 
-        log = DailyLog(
-            task_id=None,
-            date=date.today(),
-            completed=True
-        )
+    with pytest.raises(IntegrityError) as exc_info:
+        db_session.commit()
 
-        session.add(log)
+    db_session.rollback()
+    assert "daily_logs.task_id" in str(exc_info.value)
 
-        try:
-            session.commit()
 
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] NULL task_id rejected")
-            return
+def test_null_date(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-        raise AssertionError("NULL task_id was accepted")
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=None,
+        completed=True
+    )
 
+    db_session.add(log)
 
-def test_null_date():
-    with SessionLocal() as session:
+    with pytest.raises(IntegrityError) as exc_info:
+        db_session.commit()
 
-        user = create_test_user(session)
-        task = create_test_task(session, user)
+    db_session.rollback()
+    assert "daily_logs.date" in str(exc_info.value)
 
-        log = DailyLog(
-            task_id=task.task_id,
-            date=None,
-            completed=True
-        )
 
-        session.add(log)
+def test_null_completed(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-        try:
-            session.commit()
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=date.today(),
+        completed=None
+    )
 
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] NULL date rejected")
-            return
+    db_session.add(log)
 
-        raise AssertionError("NULL date was accepted")
+    with pytest.raises(IntegrityError) as exc_info:
+        db_session.commit()
 
+    db_session.rollback()
+    assert "daily_logs.completed" in str(exc_info.value)
 
-def test_null_completed():
-    with SessionLocal() as session:
 
-        user = create_test_user(session)
-        task = create_test_task(session, user)
+def test_nullable_feedback(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-        log = DailyLog(
-            task_id=task.task_id,
-            date=date.today(),
-            completed=None
-        )
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=date.today(),
+        completed=False,
+        feedback=None
+    )
 
-        session.add(log)
+    db_session.add(log)
+    db_session.commit()
 
-        try:
-            session.commit()
+    assert log.feedback is None
 
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] NULL completed rejected")
-            return
 
-        raise AssertionError("NULL completed was accepted")
+def test_invalid_task_id(db_session):
+    user = create_test_user(db_session)
 
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=999999,
+        date=date.today(),
+        completed=True
+    )
 
-def test_nullable_feedback():
-    with SessionLocal() as session:
+    db_session.add(log)
 
-        user = create_test_user(session)
-        task = create_test_task(session, user)
+    with pytest.raises(IntegrityError) as exc_info:
+        db_session.commit()
 
-        log = DailyLog(
-            user_id=user.user_id,
-            task_id=task.task_id,
-            date=date.today(),
-            completed=False,
-            feedback=None
-        )
+    db_session.rollback()
+    assert "FOREIGN KEY constraint failed" in str(exc_info.value)
 
-        session.add(log)
-        session.commit()
 
-        assert log.feedback is None
+def test_duplicate_daily_log(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-        print("[PASS] NULL feedback accepted")
+    today = date.today()
 
+    first_log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=today,
+        completed=True
+    )
 
-def test_invalid_task_id():
-    with SessionLocal() as session:
+    db_session.add(first_log)
+    db_session.commit()
 
-        log = DailyLog(
-            task_id=999999,
-            date=date.today(),
-            completed=True
-        )
+    second_log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=today,
+        completed=False
+    )
 
-        session.add(log)
+    db_session.add(second_log)
 
-        try:
-            session.commit()
+    with pytest.raises(IntegrityError) as exc_info:
+        db_session.commit()
 
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] Nonexistent task_id rejected")
-            return
+    db_session.rollback()
+    assert "UNIQUE constraint failed: daily_logs.task_id, daily_logs.user_id, daily_logs.date" in str(exc_info.value)
 
-        raise AssertionError(
-            "Nonexistent task_id was accepted"
-        )
 
+def test_different_dates_allowed(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-def test_duplicate_daily_log():
-    with SessionLocal() as session:
+    log1 = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=date(2026, 8, 25),
+        completed=True
+    )
 
-        user = create_test_user(session)
-        task = create_test_task(session, user)
+    log2 = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=date(2026, 8, 26),
+        completed=False
+    )
 
-        today = date.today()
+    db_session.add_all([log1, log2])
+    db_session.commit()
 
-        first_log = DailyLog(
-            user_id=user.user_id,
-            task_id=task.task_id,
-            date=today,
-            completed=True
-        )
 
-        session.add(first_log)
-        session.commit()
+def test_daily_log_task_relationship(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-        second_log = DailyLog(
-            task_id=task.task_id,
-            date=today,
-            completed=False
-        )
+    log = DailyLog(
+        user_id=user.user_id,
+        task_id=task.task_id,
+        date=date.today(),
+        completed=True
+    )
 
-        session.add(second_log)
+    db_session.add(log)
+    db_session.commit()
 
-        try:
-            session.commit()
+    db_session.refresh(log)
 
-        except IntegrityError:
-            session.rollback()
-            print("[PASS] Duplicate task/date DailyLog rejected")
-            return
+    assert log.task.task_id == task.task_id
 
-        raise AssertionError(
-            "Duplicate task/date DailyLog was accepted"
-        )
 
+def test_task_daily_logs_relationship(db_session):
+    user = create_test_user(db_session)
+    task = create_test_task(db_session, user)
 
-def test_different_dates_allowed():
-    with SessionLocal() as session:
+    log1 = DailyLog(
+        task_id=task.task_id,
+        user_id=user.user_id,
+        date=date(2026, 8, 25),
+        completed=True
+    )
 
-        user = create_test_user(session)
-        task = create_test_task(session, user)
+    log2 = DailyLog(
+        task_id=task.task_id,
+        user_id=user.user_id,
+        date=date(2026, 8, 26),
+        completed=False
+    )
 
-        log1 = DailyLog(
-            user_id=user.user_id,
-            task_id=task.task_id,
-            date=date(2026, 8, 25),
-            completed=True
-        )
+    db_session.add_all([log1, log2])
+    db_session.commit()
 
-        log2 = DailyLog(
-            user_id=user.user_id,
-            task_id=task.task_id,
-            date=date(2026, 8, 26),
-            completed=False
-        )
+    db_session.refresh(task)
 
-        session.add_all([log1, log2])
-        session.commit()
+    dates = {log.date for log in task.daily_logs}
 
-        print("[PASS] Same task allowed on different dates")
-
-
-def test_daily_log_task_relationship():
-    with SessionLocal() as session:
-
-        user = create_test_user(session)
-        task = create_test_task(session, user)
-
-        log = DailyLog(
-            user_id=user.user_id,
-            task_id=task.task_id,
-            date=date.today(),
-            completed=True
-        )
-
-        session.add(log)
-        session.commit()
-
-        session.refresh(log)
-
-        assert log.task.task_id == task.task_id
-
-        print("[PASS] DailyLog -> Task relationship works")
-
-
-def test_task_daily_logs_relationship():
-    with SessionLocal() as session:
-
-        user = create_test_user(session)
-        task = create_test_task(session, user)
-
-        log1 = DailyLog(
-            task_id=task.task_id,
-            user_id=user.user_id,
-            date=date(2026, 8, 25),
-            completed=True
-        )
-
-        log2 = DailyLog(
-            task_id=task.task_id,
-            user_id=user.user_id,
-            date=date(2026, 8, 26),
-            completed=False
-        )
-
-        session.add_all([log1, log2])
-        session.commit()
-
-        session.refresh(task)
-
-        dates = {log.date for log in task.daily_logs}
-
-        assert date(2026, 8, 25) in dates
-        assert date(2026, 8, 26) in dates
-
-        print("[PASS] Task -> DailyLogs relationship works")
+    assert date(2026, 8, 25) in dates
+    assert date(2026, 8, 26) in dates

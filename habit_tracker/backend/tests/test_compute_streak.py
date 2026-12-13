@@ -1,6 +1,6 @@
 import pytest
 
-from logic.compute_streak import streak
+from app.logic.compute_streak import streak
 
 
 def test_empty_history():
