@@ -135,31 +135,34 @@ def test_independent_same_day_domain_outcomes_with_day_metadata(db_session):
 
     db_session.add(Day(user_id=user.user_id, date=target_date, notes="Busy exam week"))
 
-    c1 = Task(description="LeetCode", domain_id=coding.domain_id, user_id=user.user_id, is_mvd=True)
-    c2 = Task(description="Backend work", domain_id=coding.domain_id, user_id=user.user_id, is_mvd=False)
-    s1 = Task(description="Flashcards", domain_id=studying.domain_id, user_id=user.user_id, is_mvd=True)
-    s2 = Task(description="Chapter exercises", domain_id=studying.domain_id, user_id=user.user_id, is_mvd=False)
-    db_session.add_all([c1, c2, s1, s2])
+    coding_mvd_task = Task(description="LeetCode", domain_id=coding.domain_id, user_id=user.user_id, is_mvd=True)
+    coding_regular_task = Task(description="Backend work", domain_id=coding.domain_id, user_id=user.user_id, is_mvd=False)
+    studying_mvd_task = Task(description="Flashcards", domain_id=studying.domain_id, user_id=user.user_id, is_mvd=True)
+    studying_regular_task = Task(description="Chapter exercises", domain_id=studying.domain_id, user_id=user.user_id, is_mvd=False)
+    db_session.add_all([coding_mvd_task, coding_regular_task, studying_mvd_task, studying_regular_task])
     db_session.commit()
 
-    db_session.add_all([
-        DailyLog(task_id=c1.task_id, user_id=user.user_id, date=target_date, completed=True),
-        DailyLog(task_id=c2.task_id, user_id=user.user_id, date=target_date, completed=True),
-        DailyLog(task_id=s1.task_id, user_id=user.user_id, date=target_date, completed=True),
-        DailyLog(task_id=s2.task_id, user_id=user.user_id, date=target_date, completed=False),
-    ])
+    coding_logs = [
+        DailyLog(task_id=coding_mvd_task.task_id, user_id=user.user_id, date=target_date, completed=True),
+        DailyLog(task_id=coding_regular_task.task_id, user_id=user.user_id, date=target_date, completed=True),
+    ]
+    studying_logs = [
+        DailyLog(task_id=studying_mvd_task.task_id, user_id=user.user_id, date=target_date, completed=True),
+        DailyLog(task_id=studying_regular_task.task_id, user_id=user.user_id, date=target_date, completed=False),
+    ]
+    db_session.add_all(coding_logs + studying_logs)
     db_session.commit()
 
     coding_status = compute_domain(
-        tasks=[{"done": True}, {"done": True}],
+        tasks=[{"done": log.completed} for log in coding_logs],
         minimum=coding.minimum,
-        mvd_tasks=[{"done": True}],
+        mvd_tasks=[{"done": log.completed} for log in coding_logs if log.task.is_mvd],
         mvd_status=False,
     )
     studying_status = compute_domain(
-        tasks=[{"done": True}, {"done": False}],
+        tasks=[{"done": log.completed} for log in studying_logs],
         minimum=studying.minimum,
-        mvd_tasks=[{"done": True}],
+        mvd_tasks=[{"done": log.completed} for log in studying_logs if log.task.is_mvd],
         mvd_status=True,
     )
 
