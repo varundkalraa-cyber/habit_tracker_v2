@@ -40,3 +40,11 @@ Create a file in your repo:
 
 ```bash
 touch FUTURE_IDEAS.md
+```
+
+---
+
+## Deferred V2 Logic Items
+
+- **`MVD -> LOSS -> MVD` behavioral decay-pattern detector**: Explicitly deferred to v2 (per ADR-0002). V1 enforces only the rolling 4-calendar-day `LOSS` reset, the 3-consecutive-calendar-day `MVD` reset, and the independent weekly hard cap of 2 MVDs per Monday–Sunday calendar week.
+

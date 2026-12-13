@@ -1,24 +1,25 @@
+from app.logic.history import expand_calendar_history
 
-def warn(hist: list):
+
+def warn(hist: list[dict]) -> dict:
+    """Evaluate authoritative V1 warning insights for a domain's calendar-dated history."""
     if not hist:
         raise ValueError("There is no data to load insights")
 
-    # Count misses in last 4 days (for reset condition)
-    recent_misses = sum([1 for i in hist[-4:] if i =='LOSS'])
-    window_reset = recent_misses >= 2
+    timeline = expand_calendar_history(hist)
+    trailing_week = timeline[-7:]
+    trailing_window = timeline[-4:]
 
-    # Count misses in last 7 days (weekly misses)
-    weekly_misses = sum([1 for i in hist[-7:] if i =='LOSS'])
-
-    recent_mvd = sum([1 for i in hist[-4:] if i == 'MVD'])
-    window_reset_mvd = recent_mvd >= 2
-
-    weekly_mvd = sum([1 for i in hist[-7:] if i == 'MVD'])
+    consecutive_mvd = 0
+    for status in reversed(timeline):
+        if status == "MVD":
+            consecutive_mvd += 1
+        else:
+            break
 
     return {
-        'weekly_misses': weekly_misses,
-        'window_reset': window_reset,
-        'weekly_mvd' : weekly_mvd,
-        'window_reset_mvd' : window_reset_mvd
+        "weekly_misses": trailing_week.count("LOSS"),
+        "weekly_mvd": trailing_week.count("MVD"),
+        "window_reset": trailing_window.count("LOSS") >= 2,
+        "consecutive_mvd_warning": consecutive_mvd == 2,
     }
-# warninng.py

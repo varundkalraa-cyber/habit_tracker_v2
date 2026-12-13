@@ -200,18 +200,18 @@ def test_full_habit_workflow(db_session):
     # 11. CALCULATE WARNINGS
     # ============================================================
 
-    warning_result = warn(history)
+    warning_result = warn(dated_history)
 
     assert warning_result["weekly_misses"] == 0
     assert warning_result["weekly_mvd"] == 0
     assert warning_result["window_reset"] is False
-    assert warning_result["window_reset_mvd"] is False
+    assert warning_result["consecutive_mvd_warning"] is False
 
     # ============================================================
     # 12. CHECK MVD LIMIT
     # ============================================================
 
-    remaining_mvd = check_mvd_limit(history)
+    remaining_mvd = check_mvd_limit(dated_history, today=today)
 
     assert remaining_mvd == 2
 
@@ -293,7 +293,8 @@ def test_multi_day_domain_history(db_session):
         "WIN"
     ]
 
-    start_date = date.today() - timedelta(days=6)
+    start_date = date(2026, 3, 2)  # Monday
+    end_date = start_date + timedelta(days=6)  # Sunday
 
     for i, status in enumerate(statuses):
         result = DomainResult(
@@ -348,7 +349,7 @@ def test_multi_day_domain_history(db_session):
     # 7. CALCULATE WARNINGS
     # ============================================================
 
-    warning_result = warn(history)
+    warning_result = warn(dated_history)
 
     assert warning_result["weekly_misses"] == 1
     assert warning_result["weekly_mvd"] == 1
@@ -356,14 +357,14 @@ def test_multi_day_domain_history(db_session):
     # No two LOSS within the last 4 days
     assert warning_result["window_reset"] is False
 
-    # Only one MVD in last 4 days
-    assert warning_result["window_reset_mvd"] is False
+    # Not 2 consecutive MVDs ending on latest day
+    assert warning_result["consecutive_mvd_warning"] is False
 
     # ============================================================
     # 8. CHECK MVD LIMIT
     # ============================================================
 
-    remaining_mvd = check_mvd_limit(history)
+    remaining_mvd = check_mvd_limit(dated_history, today=end_date)
 
     assert remaining_mvd == 1
 
@@ -411,17 +412,14 @@ def test_different_domains_mvd_are_independent():
 
 def test_two_mvds_exhaust_weekly_limit():
 
+    start = date(2026, 3, 2)  # Monday
+    statuses = ["WIN", "MVD", "WIN", "WIN", "MVD", "WIN", "WIN"]
     history = [
-        "WIN",
-        "MVD",
-        "WIN",
-        "WIN",
-        "MVD",
-        "WIN",
-        "WIN"
+        {"date": start + timedelta(days=i), "status": s}
+        for i, s in enumerate(statuses)
     ]
 
-    remaining = check_mvd_limit(history)
+    remaining = check_mvd_limit(history, today=date(2026, 3, 8))
 
     assert remaining == 0
 
@@ -430,36 +428,30 @@ def test_two_mvds_exhaust_weekly_limit():
 
 def test_one_mvd_leaves_one_available():
 
+    start = date(2026, 3, 2)  # Monday
+    statuses = ["WIN", "WIN", "MVD", "WIN", "WIN", "WIN", "WIN"]
     history = [
-        "WIN",
-        "WIN",
-        "MVD",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
+        {"date": start + timedelta(days=i), "status": s}
+        for i, s in enumerate(statuses)
     ]
 
-    remaining = check_mvd_limit(history)
+    remaining = check_mvd_limit(history, today=date(2026, 3, 8))
 
     assert remaining == 1
 
     print("[PASS] One MVD leaves one available")
 
+
 def test_mvd_limit_only_uses_current_week_window():
 
+    start = date(2026, 3, 1)  # Sunday (prior week)
+    statuses = ["MVD", "WIN", "WIN", "WIN", "WIN", "WIN", "WIN", "WIN"]
     history = [
-        "MVD",   # outside 7-day window
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
+        {"date": start + timedelta(days=i), "status": s}
+        for i, s in enumerate(statuses)
     ]
 
-    remaining = check_mvd_limit(history)
+    remaining = check_mvd_limit(history, today=date(2026, 3, 8))
 
     assert remaining == 2
 

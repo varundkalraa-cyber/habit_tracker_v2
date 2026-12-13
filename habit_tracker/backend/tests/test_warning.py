@@ -1,134 +1,145 @@
+from datetime import date, timedelta
+
 import pytest
 
 from app.logic.warning import warn
 
 
-def test_empty_history():
-    with pytest.raises(ValueError):
+def make_history(statuses: list[str], start: date = date(2026, 3, 2)) -> list[dict]:
+    return [
+        {"date": start + timedelta(days=i), "status": status}
+        for i, status in enumerate(statuses)
+    ]
+
+
+def test_empty_history_raises():
+    with pytest.raises(ValueError, match="no data"):
         warn([])
 
 
 def test_no_losses_or_mvds():
-    history = [
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
-    ]
+    history = make_history(["WIN"] * 7)
 
     result = warn(history)
 
-    assert result["weekly_misses"] == 0
-    assert result["weekly_mvd"] == 0
-    assert result["window_reset"] is False
-    assert result["window_reset_mvd"] is False
+    assert result == {
+        "weekly_misses": 0,
+        "weekly_mvd": 0,
+        "window_reset": False,
+        "consecutive_mvd_warning": False,
+    }
 
 
-def test_weekly_loss_count():
-    history = [
-        "LOSS",
-        "WIN",
-        "LOSS",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
-    ]
+def test_weekly_loss_count_without_window_reset():
+    history = make_history(["LOSS", "WIN", "LOSS", "WIN", "WIN", "WIN", "WIN"])
 
     result = warn(history)
 
     assert result["weekly_misses"] == 2
     assert result["window_reset"] is False
 
-def test_weekly_mvd_count():
-    history = [
-        "MVD",
-        "WIN",
-        "MVD",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
-    ]
+
+def test_weekly_mvd_count_without_consecutive_warning():
+    history = make_history(["MVD", "WIN", "MVD", "WIN", "WIN", "WIN", "WIN"])
 
     result = warn(history)
 
     assert result["weekly_mvd"] == 2
-    assert result["window_reset_mvd"] is False
+    assert result["consecutive_mvd_warning"] is False
 
-def test_two_losses_in_last_four_days():
-    history = [
-        "WIN",
-        "LOSS",
-        "WIN",
-        "LOSS"
-    ]
+
+def test_two_losses_in_last_four_days_triggers_window_reset():
+    history = make_history(["WIN", "LOSS", "WIN", "LOSS"])
 
     result = warn(history)
 
     assert result["window_reset"] is True
+    assert result["consecutive_mvd_warning"] is False
 
 
-def test_two_mvds_in_last_four_days():
-    history = [
-        "WIN",
-        "MVD",
-        "WIN",
-        "MVD"
-    ]
+def test_two_consecutive_mvds_ending_today_triggers_warning():
+    history = make_history(["WIN", "WIN", "MVD", "MVD"])
 
     result = warn(history)
 
-    assert result["window_reset_mvd"] is True
-
-
-def test_two_losses_outside_last_four_days():
-    history = [
-        "LOSS",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
-    ]
-
-    result = warn(history)
-
-    assert result["weekly_misses"] == 1
+    assert result["weekly_mvd"] == 2
     assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is True
 
 
-def test_two_mvds_outside_last_four_days():
-    history = [
-        "MVD",
-        "WIN",
-        "WIN",
-        "WIN",
-        "WIN"
-    ]
+def test_two_consecutive_mvds_followed_by_win_clears_warning():
+    history = make_history(["WIN", "MVD", "MVD", "WIN"])
 
     result = warn(history)
 
-    assert result["weekly_mvd"] == 1
-    assert result["window_reset_mvd"] is False
+    assert result["weekly_mvd"] == 2
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_three_consecutive_mvds_is_reset_not_two_day_warning():
+    history = make_history(["WIN", "MVD", "MVD", "MVD"])
+
+    result = warn(history)
+
+    assert result["weekly_mvd"] == 3
+    assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_two_non_consecutive_mvds_in_last_four_days_do_not_warn():
+    history = make_history(["WIN", "MVD", "WIN", "MVD"])
+
+    result = warn(history)
+
+    assert result["weekly_mvd"] == 2
+    assert result["consecutive_mvd_warning"] is False
 
 
 def test_loss_and_mvd_are_counted_separately():
+    history = make_history(["LOSS", "MVD", "WIN", "WIN"])
+
+    result = warn(history)
+
+    assert result["weekly_misses"] == 1
+    assert result["weekly_mvd"] == 1
+    assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_unlogged_day_gap_treated_as_loss_triggers_window_reset():
+    # Mar 2 WIN, Mar 3 LOSS, Mar 4 unlogged (LOSS), Mar 5 WIN
     history = [
-        "LOSS",
-        "MVD",
-        "WIN",
-        "WIN"
+        {"date": date(2026, 3, 2), "status": "WIN"},
+        {"date": date(2026, 3, 3), "status": "LOSS"},
+        {"date": date(2026, 3, 5), "status": "WIN"},
     ]
 
     result = warn(history)
 
-    # One LOSS is not enough to trigger the LOSS warning.
-    assert result["weekly_misses"] == 1
-    assert result["window_reset"] is False
+    assert result["weekly_misses"] == 2
+    assert result["window_reset"] is True
 
-    # One MVD is not enough to trigger the MVD warning.
-    assert result["weekly_mvd"] == 1
-    assert result["window_reset_mvd"] is False
+
+def test_unlogged_day_gap_breaks_consecutive_mvd_warning():
+    # Mar 2 MVD, Mar 3 unlogged (LOSS), Mar 4 MVD
+    history = [
+        {"date": date(2026, 3, 2), "status": "MVD"},
+        {"date": date(2026, 3, 4), "status": "MVD"},
+    ]
+
+    result = warn(history)
+
+    assert result["weekly_misses"] == 1
+    assert result["weekly_mvd"] == 2
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_duplicate_dates_and_invalid_status_rejected():
+    with pytest.raises(ValueError, match="Duplicate date"):
+        warn([
+            {"date": date(2026, 3, 2), "status": "WIN"},
+            {"date": date(2026, 3, 2), "status": "LOSS"},
+        ])
+
+    with pytest.raises(ValueError, match="Invalid status"):
+        warn([{"date": date(2026, 3, 2), "status": "PAUSED"}])

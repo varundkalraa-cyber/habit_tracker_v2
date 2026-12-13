@@ -1,21 +1,23 @@
-# objective : To assure if we can still use mvd or not.
-# cases where we cannot use mvd : 1. It cannot be used as an excuse. (aka use reason parameter)
-# Hard limit mvd usage to 2 per 7 days
-# 2 mvds in row warning. 3rd becomes streak breaker.
-# ["MVD", "LOSS", "MVD"] = decay pattern warning set and next 3 days should be wins
+from datetime import date, datetime, timedelta
 
-# we get data from streak as [win, loss, mvd] for each habit.
+from app.logic.history import validate_history
 
-from datetime import date
-def check_mvd_limit(data):
-    today = date.today().weekday()
+WEEKLY_MVD_CAP = 2
 
-    week = data[-(today + 1):]
 
-    used_mvd = len([i for i in week if i == 'MVD'])
-    if used_mvd >= 2:
-        return 0
-    else:
-        return 2 - used_mvd
+def check_mvd_limit(data: list[dict], today: date | None = None) -> int:
+    """Return remaining MVDs (0, 1, or 2) for a domain in the Monday–Sunday week ending on today."""
+    ref_date = date.today() if today is None else today
+    if not isinstance(ref_date, date) or isinstance(ref_date, datetime):
+        raise ValueError(f"Invalid today '{ref_date}'. Expected datetime.date.")
 
-# This function returns mvds that remain for every domain.
+    by_date = validate_history(data)
+    monday = ref_date - timedelta(days=ref_date.weekday())
+
+    used_mvd = sum(
+        1
+        for record_date, status in by_date.items()
+        if status == "MVD" and monday <= record_date <= ref_date
+    )
+
+    return max(0, WEEKLY_MVD_CAP - used_mvd)
