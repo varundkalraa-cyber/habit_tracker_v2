@@ -143,3 +143,29 @@ def test_duplicate_dates_and_invalid_status_rejected():
 
     with pytest.raises(ValueError, match="Invalid status"):
         warn([{"date": date(2026, 3, 2), "status": "PAUSED"}])
+
+
+def test_cross_week_two_consecutive_mvds_trigger_warning():
+    # Sun 2026-03-08 (MVD) -> Mon 2026-03-09 (MVD)
+    history = [
+        {"date": date(2026, 3, 7), "status": "WIN"},
+        {"date": date(2026, 3, 8), "status": "MVD"},
+        {"date": date(2026, 3, 9), "status": "MVD"},
+    ]
+
+    result = warn(history)
+
+    assert result["consecutive_mvd_warning"] is True
+    assert result["window_reset"] is False
+
+
+def test_entries_older_than_seven_calendar_days_excluded_from_weekly_counts():
+    history = make_history(["LOSS", "MVD", "WIN", "WIN", "WIN", "WIN", "WIN", "WIN", "WIN"])
+
+    result = warn(history)
+
+    assert result["weekly_misses"] == 0
+    assert result["weekly_mvd"] == 0
+    assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is False
+

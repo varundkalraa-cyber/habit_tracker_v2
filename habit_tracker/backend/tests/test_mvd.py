@@ -113,3 +113,15 @@ def test_invalid_inputs_rejected():
             [{"date": date(2026, 3, 2), "status": "INVALID"}],
             today=date(2026, 3, 5),
         )
+
+
+def test_default_today_uses_current_date():
+    assert check_mvd_limit([{"date": date.today(), "status": "MVD"}]) == 1
+
+
+def test_datetime_today_is_rejected():
+    from datetime import datetime
+
+    with pytest.raises(ValueError, match="Invalid today"):
+        check_mvd_limit([], today=datetime(2026, 3, 5, 10, 0))
+

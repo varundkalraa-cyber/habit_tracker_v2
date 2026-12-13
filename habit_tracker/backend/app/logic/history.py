@@ -3,6 +3,13 @@ from datetime import date, datetime, timedelta
 VALID_STATUSES = ("WIN", "LOSS", "MVD")
 
 
+def validate_date(value: object, field_name: str = "date") -> date:
+    """Ensure value is a datetime.date (and not a datetime.datetime)."""
+    if not isinstance(value, date) or isinstance(value, datetime):
+        raise ValueError(f"Invalid {field_name} '{value}'. Expected datetime.date.")
+    return value
+
+
 def validate_history(hist: list[dict]) -> dict[date, str]:
     """Validate calendar-dated domain result records and return a date-to-status mapping."""
     by_date: dict[date, str] = {}
@@ -10,11 +17,8 @@ def validate_history(hist: list[dict]) -> dict[date, str]:
         if not isinstance(record, dict) or "date" not in record or "status" not in record:
             raise ValueError("Each history record must be a dict with 'date' and 'status' keys.")
 
-        record_date = record["date"]
+        record_date = validate_date(record["date"], "date")
         status = record["status"]
-
-        if not isinstance(record_date, date) or isinstance(record_date, datetime):
-            raise ValueError(f"Invalid date '{record_date}'. Expected datetime.date.")
 
         if status not in VALID_STATUSES:
             raise ValueError(f"Invalid status '{status}'. Expected WIN, LOSS, or MVD.")
