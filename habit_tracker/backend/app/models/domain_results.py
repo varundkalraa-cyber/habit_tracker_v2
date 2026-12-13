@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import String, Date, ForeignKey, CheckConstraint
+from sqlalchemy import CheckConstraint, Date, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -32,10 +32,19 @@ class DomainResult(Base):
         nullable=False
     )
 
+    mvd_reason: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
+    )
+
     __table_args__ = (
         CheckConstraint(
             "status IN ('WIN', 'LOSS', 'MVD')",
             name="valid_domain_result_status"
+        ),
+        CheckConstraint(
+            "status != 'MVD' OR (mvd_reason IS NOT NULL AND length(trim(mvd_reason)) > 0)",
+            name="ck_mvd_reason_required"
         ),
     )
 

@@ -303,7 +303,8 @@ def test_multi_day_domain_history(db_session):
             domain_id=domain.domain_id,
             user_id=user.user_id,
             date=start_date + timedelta(days=i),
-            status=status
+            status=status,
+            mvd_reason="Recovery day" if status == "MVD" else None
         )
 
         session.add(result)

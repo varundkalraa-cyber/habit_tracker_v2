@@ -82,14 +82,63 @@ def test_all_valid_statuses(db_session):
             domain_id=domain.domain_id,
             user_id=user.user_id,
             date=date(2026, 8, 27),
-            status="MVD"
+            status="MVD",
+            mvd_reason="Sick day recovery"
         )
     ]
 
     session.add_all(results)
     session.commit()
 
+    assert results[0].mvd_reason is None
+    assert results[1].mvd_reason is None
+    assert results[2].mvd_reason == "Sick day recovery"
+
     print("[PASS] WIN / LOSS / MVD accepted")
+
+
+def test_mvd_with_null_reason_rejected(db_session):
+    user = create_test_user(db_session)
+    domain = create_test_domain(db_session, user)
+
+    result = DomainResult(
+        domain_id=domain.domain_id,
+        user_id=user.user_id,
+        date=date(2026, 8, 27),
+        status="MVD",
+        mvd_reason=None,
+    )
+    db_session.add(result)
+
+    try:
+        db_session.commit()
+    except IntegrityError:
+        db_session.rollback()
+        return
+
+    raise AssertionError("MVD with NULL mvd_reason was accepted")
+
+
+def test_mvd_with_blank_reason_rejected(db_session):
+    user = create_test_user(db_session)
+    domain = create_test_domain(db_session, user)
+
+    for blank in ("", "   "):
+        result = DomainResult(
+            domain_id=domain.domain_id,
+            user_id=user.user_id,
+            date=date(2026, 8, 27),
+            status="MVD",
+            mvd_reason=blank,
+        )
+        db_session.add(result)
+
+        try:
+            db_session.commit()
+        except IntegrityError:
+            db_session.rollback()
+        else:
+            raise AssertionError(f"MVD with blank mvd_reason {blank!r} was accepted")
 
 
 def test_invalid_status(db_session):
@@ -391,7 +440,8 @@ def test_domain_results_relationship(db_session):
         domain_id=domain.domain_id,
         user_id=user.user_id,
         date=date(2026, 8, 26),
-        status="MVD"
+        status="MVD",
+        mvd_reason="Travel schedule"
     )
 
     session.add_all([result1, result2])

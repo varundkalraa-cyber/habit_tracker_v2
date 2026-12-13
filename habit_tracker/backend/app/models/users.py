@@ -28,6 +28,10 @@ class User(Base):
         back_populates="user"
     )
 
+    days: Mapped[list["Day"]] = relationship(
+        back_populates="user"
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(timezone.utc),  # Python-side default

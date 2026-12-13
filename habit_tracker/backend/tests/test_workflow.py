@@ -379,7 +379,8 @@ def test_mvd_workflow(db_session):
         domain_id=domain.domain_id,
         user_id=user.user_id,
         date=today,
-        status=result
+        status=result,
+        mvd_reason="Low energy recovery day"
     )
 
     session.add(domain_result)
