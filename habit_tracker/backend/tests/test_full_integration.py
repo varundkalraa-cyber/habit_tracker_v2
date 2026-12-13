@@ -179,6 +179,7 @@ def test_full_habit_workflow(db_session):
     )
 
     history = [r.status for r in results]
+    dated_history = [{"date": r.date, "status": r.status} for r in results]
 
     assert history == ["WIN"]
 
@@ -186,12 +187,14 @@ def test_full_habit_workflow(db_session):
     # 10. CALCULATE STREAK
     # ============================================================
 
-    streak_result = streak(history)
+    streak_result = streak(dated_history)
 
     assert streak_result["current_streak"] == 1
     assert streak_result["misses"] == 0
     assert streak_result["misses_in_week"] == 0
     assert streak_result["mvd_in_week"] == 0
+    assert streak_result["window_reset"] is False
+    assert streak_result["consecutive_mvd_warning"] is False
 
     # ============================================================
     # 11. CALCULATE WARNINGS
@@ -319,6 +322,7 @@ def test_multi_day_domain_history(db_session):
     )
 
     history = [result.status for result in results]
+    dated_history = [{"date": result.date, "status": result.status} for result in results]
 
     assert history == statuses
 
@@ -326,10 +330,10 @@ def test_multi_day_domain_history(db_session):
     # 6. CALCULATE STREAK
     # ============================================================
 
-    streak_result = streak(history)
+    streak_result = streak(dated_history)
 
-    # Last two days are WIN + WIN
-    assert streak_result["current_streak"] == 2
+    # Single LOSS + single MVD pause without resetting: all 5 WINs count
+    assert streak_result["current_streak"] == 5
 
     # One LOSS in the 7-day history
     assert streak_result["misses"] == 1
@@ -337,6 +341,8 @@ def test_multi_day_domain_history(db_session):
 
     # One MVD in the 7-day history
     assert streak_result["mvd_in_week"] == 1
+    assert streak_result["window_reset"] is False
+    assert streak_result["consecutive_mvd_warning"] is False
 
     # ============================================================
     # 7. CALCULATE WARNINGS
@@ -363,36 +369,36 @@ def test_multi_day_domain_history(db_session):
 
     print("[PASS] Multi-day domain history integration")
 
-def test_same_domain_mvd_breaks_streak():
+def test_same_domain_three_consecutive_mvds_break_streak():
 
     history = [
-        "WIN",
-        "MVD",
-        "WIN",
-        "MVD"
+        {"date": date(2026, 3, 7), "status": "WIN"},
+        {"date": date(2026, 3, 8), "status": "MVD"},
+        {"date": date(2026, 3, 9), "status": "MVD"},
+        {"date": date(2026, 3, 10), "status": "MVD"},
     ]
 
     result = streak(history)
 
     assert result["current_streak"] == 0
 
-    print("[PASS] Two MVDs in same domain within 4 days break streak")
+    print("[PASS] Three consecutive MVDs in same domain break streak")
 
 
 def test_different_domains_mvd_are_independent():
 
     coding_history = [
-        "WIN",
-        "MVD",
-        "WIN",
-        "WIN"
+        {"date": date(2026, 3, 2), "status": "WIN"},
+        {"date": date(2026, 3, 3), "status": "MVD"},
+        {"date": date(2026, 3, 4), "status": "WIN"},
+        {"date": date(2026, 3, 5), "status": "WIN"},
     ]
 
     fitness_history = [
-        "WIN",
-        "WIN",
-        "MVD",
-        "WIN"
+        {"date": date(2026, 3, 2), "status": "WIN"},
+        {"date": date(2026, 3, 3), "status": "WIN"},
+        {"date": date(2026, 3, 4), "status": "MVD"},
+        {"date": date(2026, 3, 5), "status": "WIN"},
     ]
 
     coding_result = streak(coding_history)
