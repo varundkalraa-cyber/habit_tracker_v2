@@ -36,6 +36,7 @@ def test_coding_domain_win_workflow(db_session):
         domain_name=f"Coding_{uuid4().hex[:8]}",
         description="Workflow test domain",
         is_primary=False,
+        minimum=2,
         user_id=user.user_id
     )
 
@@ -178,6 +179,7 @@ def test_coding_domain_loss_workflow(db_session):
         domain_name=f"Coding_Loss_{uuid4().hex[:8]}",
         description="Workflow LOSS test",
         is_primary=False,
+        minimum=2,
         user_id=user.user_id
     )
 
@@ -294,6 +296,7 @@ def test_mvd_workflow(db_session):
         domain_name=f"MVD_{uuid4().hex[:8]}",
         description="MVD workflow test",
         is_primary=False,
+        minimum=2,
         user_id=user.user_id
     )
     session.add(domain)

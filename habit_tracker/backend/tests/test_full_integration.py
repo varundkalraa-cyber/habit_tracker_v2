@@ -38,6 +38,7 @@ def test_full_habit_workflow(db_session):
         domain_name=f"Coding_{uuid4().hex[:8]}",
         description="Integration test domain",
         is_primary=True,
+        minimum=2,
         user_id=user.user_id
     )
 
@@ -241,6 +242,7 @@ def test_multi_day_domain_history(db_session):
         domain_name=f"Coding_{uuid4().hex[:8]}",
         description="Multi-day integration test",
         is_primary=True,
+        minimum=2,
         user_id=user.user_id
     )
 
@@ -472,6 +474,7 @@ def test_duplicate_domain_result_fails(db_session):
 
     domain = Domain(
         domain_name=f"Coding_{uuid4().hex[:8]}",
+        minimum=2,
         user_id=user.user_id
     )
 
@@ -521,6 +524,7 @@ def test_same_domain_different_dates_allowed(db_session):
 
     domain = Domain(
         domain_name=f"Coding_{uuid4().hex[:8]}",
+        minimum=2,
         user_id=user.user_id
     )
 
@@ -572,6 +576,7 @@ def test_invalid_domain_result_status_fails(db_session):
 
     domain = Domain(
         domain_name=f"Coding_{uuid4().hex[:8]}",
+        minimum=2,
         user_id=user.user_id
     )
 

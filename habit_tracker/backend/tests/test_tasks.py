@@ -24,6 +24,7 @@ def create_test_domain(session, user_id):
     domain = Domain(
         domain_name=f"domain_{uuid4().hex[:8]}",
         description="Task test domain",
+        minimum=2,
         user_id=user_id
     )
 

@@ -33,10 +33,6 @@ class User(Base):
         default=lambda: datetime.now(timezone.utc),  # Python-side default
     )
 
-    secondary_domains: Mapped[list["Secondary"]] = relationship(
-        back_populates="user"
-    )
-
     __table_args__ = (
         CheckConstraint(
             "length(trim(username)) > 0",

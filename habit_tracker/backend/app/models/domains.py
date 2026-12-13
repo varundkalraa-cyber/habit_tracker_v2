@@ -1,10 +1,11 @@
-from datetime import date, timezone, datetime
+from datetime import datetime, timezone
 
-from sqlalchemy import String, Date, ForeignKey, CheckConstraint, Boolean, DateTime
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
-from sqlalchemy.orm import relationship
+
+
 class Domain(Base):
     __tablename__ = "domains"
 
@@ -28,6 +29,11 @@ class Domain(Base):
         default=False
     )
 
+    minimum: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(timezone.utc)
@@ -45,6 +51,14 @@ class Domain(Base):
     results: Mapped[list["DomainResult"]] = relationship(
         back_populates="domain"
     )
+
     tasks: Mapped[list["Task"]] = relationship(
         back_populates="domain"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "minimum >= 1",
+            name="ck_domain_minimum_positive"
+        ),
     )
