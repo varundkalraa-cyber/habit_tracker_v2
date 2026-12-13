@@ -216,3 +216,35 @@ def test_trailing_seven_calendar_day_counts():
     assert result["misses"] == 2
     assert result["misses_in_week"] == 1
     assert result["mvd_in_week"] == 1
+
+
+def test_trailing_seven_calendar_day_counts_include_unlogged_gaps():
+    # Mar 1 LOSS (outside trailing 7 days Mar 4..Mar 10),
+    # Mar 8 & Mar 9 unlogged -> 2 LOSSes inside trailing 7 days
+    history = [
+        {"date": date(2026, 3, 1), "status": "LOSS"},
+        {"date": date(2026, 3, 2), "status": "WIN"},
+        {"date": date(2026, 3, 3), "status": "WIN"},
+        {"date": date(2026, 3, 4), "status": "WIN"},
+        {"date": date(2026, 3, 5), "status": "MVD"},
+        {"date": date(2026, 3, 6), "status": "WIN"},
+        {"date": date(2026, 3, 7), "status": "WIN"},
+        {"date": date(2026, 3, 10), "status": "WIN"},
+    ]
+
+    result = streak(history)
+
+    assert result["misses"] == 3
+    assert result["misses_in_week"] == 2
+    assert result["mvd_in_week"] == 1
+
+
+def test_invalid_record_shape_and_datetime_raise_error():
+    from datetime import datetime
+
+    with pytest.raises(ValueError, match="dict"):
+        streak([{"date": date(2026, 3, 2)}])
+
+    with pytest.raises(ValueError, match="Invalid date"):
+        streak([{"date": datetime(2026, 3, 2, 12, 0), "status": "WIN"}])
+
