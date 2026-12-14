@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -33,7 +33,7 @@ class Domain(Base):
         Boolean,
         nullable=False,
         default=True,
-        server_default=text("1"),
+        server_default=true(),
     )
 
     minimum: Mapped[int] = mapped_column(

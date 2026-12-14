@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from pathlib import Path
 
 from alembic import command
@@ -18,10 +19,14 @@ def _make_alembic_config(db_url: str) -> Config:
     return config
 
 
-def _create_sqlite_engine(db_url: str):
+@contextmanager
+def _sqlite_engine(db_url: str):
     engine = create_engine(db_url, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", enable_sqlite_foreign_keys)
-    return engine
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 def test_upgrade_0001_to_head_preserves_all_data_and_enforces_constraints(tmp_path):
@@ -31,8 +36,7 @@ def test_upgrade_0001_to_head_preserves_all_data_and_enforces_constraints(tmp_pa
 
     command.upgrade(alembic_cfg, "0001")
 
-    engine = _create_sqlite_engine(db_url)
-    try:
+    with _sqlite_engine(db_url) as engine:
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
         assert {
@@ -92,13 +96,10 @@ def test_upgrade_0001_to_head_preserves_all_data_and_enforces_constraints(tmp_pa
                 ),
                 {"d": d},
             )
-    finally:
-        engine.dispose()
 
     command.upgrade(alembic_cfg, "head")
 
-    engine = _create_sqlite_engine(db_url)
-    try:
+    with _sqlite_engine(db_url) as engine:
         with engine.connect() as conn:
             users = conn.execute(text("SELECT user_id, username FROM users ORDER BY user_id")).fetchall()
             domains = conn.execute(
@@ -158,8 +159,6 @@ def test_upgrade_0001_to_head_preserves_all_data_and_enforces_constraints(tmp_pa
                 ),
                 {"now": now},
             )
-    finally:
-        engine.dispose()
 
 
 def test_downgrade_and_reupgrade_cleanly(tmp_path):
@@ -170,8 +169,7 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
     command.upgrade(alembic_cfg, "head")
 
     now = "2026-03-01 10:00:00"
-    engine = _create_sqlite_engine(db_url)
-    try:
+    with _sqlite_engine(db_url) as engine:
         with engine.begin() as conn:
             conn.execute(
                 text(
@@ -187,27 +185,122 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
                 ),
                 {"now": now},
             )
-    finally:
-        engine.dispose()
 
     command.downgrade(alembic_cfg, "0001")
 
-    engine = _create_sqlite_engine(db_url)
-    try:
+    with _sqlite_engine(db_url) as engine:
         domain_cols = {c["name"] for c in inspect(engine).get_columns("domains")}
         assert "is_active" not in domain_cols
         with engine.connect() as conn:
             row = conn.execute(text("SELECT domain_id, domain_name FROM domains")).fetchone()
         assert row == (1, "Reading")
-    finally:
-        engine.dispose()
 
     command.upgrade(alembic_cfg, "head")
 
-    engine = _create_sqlite_engine(db_url)
-    try:
+    with _sqlite_engine(db_url) as engine:
         with engine.connect() as conn:
             row = conn.execute(text("SELECT domain_id, domain_name, is_active FROM domains")).fetchone()
         assert row == (1, "Reading", 1)
-    finally:
-        engine.dispose()
+
+
+def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
+    db_path = tmp_path / "unstamped_pre_slice1.db"
+    db_url = f"sqlite:///{db_path}"
+    alembic_cfg = _make_alembic_config(db_url)
+    now = "2026-03-01 10:00:00"
+
+    with _sqlite_engine(db_url) as engine:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE users ("
+                    "  user_id INTEGER NOT NULL PRIMARY KEY, "
+                    "  username VARCHAR(60) NOT NULL UNIQUE, "
+                    "  password_hash VARCHAR(100) NOT NULL, "
+                    "  created_at DATETIME NOT NULL, "
+                    "  CONSTRAINT ck_username_not_empty CHECK (length(trim(username)) > 0), "
+                    "  CONSTRAINT ck_password_hash_not_empty CHECK (length(trim(password_hash)) > 0)"
+                    ")"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE TABLE domains ("
+                    "  domain_id INTEGER NOT NULL PRIMARY KEY, "
+                    "  domain_name VARCHAR(100) NOT NULL, "
+                    "  description VARCHAR(255), "
+                    "  is_primary BOOLEAN NOT NULL, "
+                    "  minimum INTEGER NOT NULL, "
+                    "  created_at DATETIME NOT NULL, "
+                    "  user_id INTEGER NOT NULL REFERENCES users (user_id), "
+                    "  CONSTRAINT ck_domain_minimum_positive CHECK (minimum >= 1)"
+                    ")"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO users (user_id, username, password_hash, created_at) "
+                    "VALUES (1, 'alice', 'hash_a', :now), (2, 'bob', 'hash_b', :now)"
+                ),
+                {"now": now},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO domains (domain_id, domain_name, description, is_primary, minimum, created_at, user_id) "
+                    "VALUES (1, 'Coding', 'Daily coding', 1, 2, :now, 1), "
+                    "(2, 'Fitness', NULL, 0, 1, :now, 2)"
+                ),
+                {"now": now},
+            )
+
+        inspector = inspect(engine)
+        assert "alembic_version" not in inspector.get_table_names()
+        assert "is_active" not in {c["name"] for c in inspector.get_columns("domains")}
+
+    command.stamp(alembic_cfg, "0001")
+    command.upgrade(alembic_cfg, "head")
+
+    with _sqlite_engine(db_url) as engine:
+        with engine.connect() as conn:
+            version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            users = conn.execute(text("SELECT user_id, username FROM users ORDER BY user_id")).fetchall()
+            domains = conn.execute(
+                text("SELECT domain_id, domain_name, is_active, minimum, user_id FROM domains ORDER BY domain_id")
+            ).fetchall()
+
+        assert version == "0002"
+        assert users == [(1, "alice"), (2, "bob")]
+        assert domains == [(1, "Coding", 1, 2, 1), (2, "Fitness", 1, 1, 2)]
+
+        # Blank domain_name rejected by ck_domain_name_not_empty
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO domains (domain_name, is_primary, is_active, minimum, created_at, user_id) "
+                        "VALUES ('   ', 0, 1, 1, :now, 1)"
+                    ),
+                    {"now": now},
+                )
+
+        # Case-insensitive active duplicate for same user rejected by uq_active_domain_name_per_user
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO domains (domain_name, is_primary, is_active, minimum, created_at, user_id) "
+                        "VALUES ('coding', 0, 1, 1, :now, 1)"
+                    ),
+                    {"now": now},
+                )
+
+        # Archiving existing domain allows reusing its name for a new active domain
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE domains SET is_active = 0 WHERE domain_id = 1"))
+            conn.execute(
+                text(
+                    "INSERT INTO domains (domain_name, is_primary, is_active, minimum, created_at, user_id) "
+                    "VALUES ('coding', 1, 1, 3, :now, 1)"
+                ),
+                {"now": now},
+            )
