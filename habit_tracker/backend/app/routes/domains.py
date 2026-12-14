@@ -1,13 +1,18 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_current_user, get_db
+from app.models.domain_results import DomainResult
 from app.models.domains import Domain
 from app.models.tasks import Task
 from app.models.users import User
+from app.schemas.analytics_schemas import DomainAnalyticsResponse
 from app.schemas.domain_schemas import DomainCreate, DomainResponse, DomainUpdate
 from app.schemas.task_schemas import TaskCreate, TaskResponse
-from app.services import domain_service
+from app.schemas.tracking_schemas import DomainResultResponse
+from app.services import analytics_service, domain_service
 
 
 router = APIRouter(prefix="/domains", tags=["domains"])
@@ -129,4 +134,36 @@ def list_tasks(
         user_id=current_user.user_id,
         domain_id=domain_id,
         include_archived=include_archived,
+    )
+
+
+@router.get("/{domain_id}/analytics", response_model=DomainAnalyticsResponse)
+def get_domain_analytics(
+    domain_id: int,
+    as_of: date | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DomainAnalyticsResponse:
+    return analytics_service.get_domain_analytics(
+        db,
+        user_id=current_user.user_id,
+        domain_id=domain_id,
+        today=as_of,
+    )
+
+
+@router.get("/{domain_id}/results", response_model=list[DomainResultResponse])
+def list_domain_results(
+    domain_id: int,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DomainResult]:
+    return analytics_service.list_domain_results(
+        db,
+        user_id=current_user.user_id,
+        domain_id=domain_id,
+        start_date=start_date,
+        end_date=end_date,
     )
