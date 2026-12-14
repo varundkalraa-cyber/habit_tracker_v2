@@ -29,7 +29,7 @@ def upgrade() -> None:
     op.create_index(
         "uq_users_username_lower",
         "users",
-        [sa.text("lower(username)")],
+        [sa.text("lower(trim(username))")],
         unique=True,
     )
 

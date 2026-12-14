@@ -48,7 +48,7 @@ class User(Base):
         ),
         Index(
             "uq_users_username_lower",
-            func.lower(username),
+            func.lower(func.trim(username)),
             unique=True,
         ),
     )

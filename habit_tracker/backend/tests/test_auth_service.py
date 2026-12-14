@@ -4,6 +4,7 @@ import jwt
 import pytest
 
 from app.config import Settings
+from app.models.users import User
 from app.services.auth_service import (
     authenticate_user,
     create_access_token,
@@ -212,3 +213,22 @@ def test_authenticate_user_valid_and_invalid_credentials(db_session):
         authenticate_user(db_session, username="unknown_user", password="my-secure-password")
     assert missing_user.value.status_code == 401
     assert missing_user.value.code == "INVALID_CREDENTIALS"
+
+
+def test_legacy_padded_username_authenticates_and_blocks_duplicate_registration(db_session):
+    legacy_user = User(
+        username=" LegacyUser ",
+        password_hash=hash_password("legacy-secret-123"),
+    )
+    db_session.add(legacy_user)
+    db_session.commit()
+    db_session.refresh(legacy_user)
+
+    authenticated = authenticate_user(db_session, username="legacyuser", password="legacy-secret-123")
+    assert authenticated.user_id == legacy_user.user_id
+
+    with pytest.raises(ConflictError) as exc_info:
+        register_user(db_session, username="legacyuser", password="new-password-456")
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == "USERNAME_ALREADY_EXISTS"

@@ -131,6 +131,15 @@ def test_upgrade_0001_to_head_preserves_all_data_and_enforces_constraints(tmp_pa
                     ),
                     {"now": now},
                 )
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO users (username, password_hash, created_at) "
+                        "VALUES (' Alice ', 'hash_padded', :now)"
+                    ),
+                    {"now": now},
+                )
 
         # Blank domain_name rejected by ck_domain_name_not_empty
         with pytest.raises(IntegrityError):

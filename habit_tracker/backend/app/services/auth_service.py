@@ -99,7 +99,7 @@ def register_user(session: Session, username: str, password: str) -> User:
         )
 
     existing = session.scalar(
-        select(User).where(func.lower(User.username) == normalized)
+        select(User).where(func.lower(func.trim(User.username)) == normalized)
     )
     if existing is not None:
         raise ConflictError(
@@ -128,7 +128,7 @@ def register_user(session: Session, username: str, password: str) -> User:
 def authenticate_user(session: Session, username: str, password: str) -> User:
     normalized = normalize_username(username)
     user = session.scalar(
-        select(User).where(func.lower(User.username) == normalized)
+        select(User).where(func.lower(func.trim(User.username)) == normalized)
     )
     if user is None or not verify_password(password, user.password_hash):
         raise UnauthorizedError("INVALID_CREDENTIALS", "Invalid username or password.")

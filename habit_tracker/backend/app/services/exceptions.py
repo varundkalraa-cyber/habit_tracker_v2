@@ -34,37 +34,10 @@ class UnauthorizedError(AppError):
 class NotFoundError(AppError):
     status_code: int = 404
 
-    def __init__(
-        self,
-        code: str,
-        detail: str,
-        *,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        super().__init__(code=code, detail=detail, status_code=404, headers=headers)
-
 
 class ConflictError(AppError):
     status_code: int = 409
 
-    def __init__(
-        self,
-        code: str,
-        detail: str,
-        *,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        super().__init__(code=code, detail=detail, status_code=409, headers=headers)
-
 
 class DomainValidationError(AppError):
     status_code: int = 422
-
-    def __init__(
-        self,
-        code: str,
-        detail: str,
-        *,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        super().__init__(code=code, detail=detail, status_code=422, headers=headers)
