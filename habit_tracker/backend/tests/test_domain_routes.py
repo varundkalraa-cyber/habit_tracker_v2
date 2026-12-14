@@ -359,6 +359,23 @@ def test_task_crud_soft_deactivate_preserves_daily_log_and_archived_domain_block
     assert all_tasks.status_code == 200
     assert {t["task_id"] for t in all_tasks.json()} == {t1["task_id"], t2["task_id"]}
 
+    # Reactivate and deactivate task via PATCH is_active
+    reactivated_task = client.patch(
+        f"/tasks/{t2['task_id']}",
+        headers=alice["headers"],
+        json={"is_active": True},
+    )
+    assert reactivated_task.status_code == 200
+    assert reactivated_task.json()["is_active"] is True
+
+    re_deactivated_task = client.patch(
+        f"/tasks/{t2['task_id']}",
+        headers=alice["headers"],
+        json={"is_active": False},
+    )
+    assert re_deactivated_task.status_code == 200
+    assert re_deactivated_task.json()["is_active"] is False
+
     # Archive parent domain -> task writes return 409 DOMAIN_ARCHIVED
     client.delete(f"/domains/{domain_id}", headers=alice["headers"])
 
