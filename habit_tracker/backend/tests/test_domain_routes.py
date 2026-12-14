@@ -1,0 +1,431 @@
+from datetime import date
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import select
+
+from app.dependencies import get_db
+from app.main import create_app
+from app.models.daily_logs import DailyLog
+
+
+@pytest.fixture()
+def client(db_session):
+    app = create_app()
+
+    def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def _register_and_login(client: TestClient, username: str, password: str = "secure-password-1") -> dict:
+    reg = client.post(
+        "/auth/register",
+        json={"username": username, "password": password},
+    )
+    assert reg.status_code == 201
+    user_id = reg.json()["user_id"]
+
+    login = client.post(
+        "/auth/login",
+        data={"username": username, "password": password},
+    )
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    return {
+        "user_id": user_id,
+        "headers": {"Authorization": f"Bearer {token}"},
+    }
+
+
+@pytest.fixture()
+def alice(client):
+    return _register_and_login(client, "alice")
+
+
+@pytest.fixture()
+def bob(client):
+    return _register_and_login(client, "bob")
+
+
+def test_unauthenticated_requests_return_401(client):
+    endpoints = [
+        ("POST", "/domains", {"domain_name": "Coding", "minimum": 1}),
+        ("GET", "/domains", None),
+        ("GET", "/domains/1", None),
+        ("PATCH", "/domains/1", {"minimum": 2}),
+        ("DELETE", "/domains/1", None),
+        ("POST", "/domains/1/reactivate", None),
+        ("POST", "/domains/1/tasks", {"description": "Solve problem"}),
+        ("GET", "/domains/1/tasks", None),
+        ("PATCH", "/tasks/1", {"description": "Updated"}),
+        ("DELETE", "/tasks/1", None),
+    ]
+
+    for method, path, payload in endpoints:
+        response = client.request(method, path, json=payload)
+        assert response.status_code == 401, f"Expected 401 for {method} {path}, got {response.status_code}"
+        assert response.headers.get("www-authenticate") == "Bearer"
+        assert response.json()["code"] == "INVALID_TOKEN"
+
+
+def test_create_domain_returns_201_with_trimmed_name_and_defaults(client, alice):
+    response = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={
+            "domain_name": "  Coding  ",
+            "description": "Daily engineering",
+            "is_primary": True,
+            "minimum": 2,
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert isinstance(body["domain_id"], int)
+    assert body["domain_name"] == "Coding"
+    assert body["description"] == "Daily engineering"
+    assert body["is_primary"] is True
+    assert body["minimum"] == 2
+    assert body["is_active"] is True
+    assert body["user_id"] == alice["user_id"]
+    assert isinstance(body["created_at"], str)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"domain_name": "   ", "minimum": 1},
+        {"domain_name": "", "minimum": 1},
+        {"domain_name": "a" * 101, "minimum": 1},
+        {"domain_name": "Coding", "minimum": 0},
+        {"domain_name": "Coding", "minimum": -1},
+        {"domain_name": "Coding", "minimum": 1, "description": "x" * 256},
+    ],
+)
+def test_create_domain_invalid_input_returns_422(client, alice, payload):
+    response = client.post("/domains", headers=alice["headers"], json=payload)
+    assert response.status_code == 422
+
+
+def test_create_domain_duplicate_active_name_returns_409(client, alice, bob):
+    first = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    )
+    assert first.status_code == 201
+
+    dup = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "  cOdInG  ", "minimum": 2},
+    )
+    assert dup.status_code == 409
+    assert dup.json()["code"] == "DOMAIN_NAME_ALREADY_EXISTS"
+
+    # Another user can use the same name
+    bob_resp = client.post(
+        "/domains",
+        headers=bob["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    )
+    assert bob_resp.status_code == 201
+
+
+def test_list_and_get_domains_with_archived_filter(client, alice):
+    d1 = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+    d2 = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Fitness", "minimum": 1},
+    ).json()
+
+    del_resp = client.delete(f"/domains/{d2['domain_id']}", headers=alice["headers"])
+    assert del_resp.status_code == 200
+    assert del_resp.json()["is_active"] is False
+
+    active_list = client.get("/domains", headers=alice["headers"])
+    assert active_list.status_code == 200
+    assert [d["domain_id"] for d in active_list.json()] == [d1["domain_id"]]
+
+    full_list = client.get("/domains?include_archived=true", headers=alice["headers"])
+    assert full_list.status_code == 200
+    assert {d["domain_id"] for d in full_list.json()} == {d1["domain_id"], d2["domain_id"]}
+
+    get_archived = client.get(f"/domains/{d2['domain_id']}", headers=alice["headers"])
+    assert get_archived.status_code == 200
+    assert get_archived.json()["is_active"] is False
+
+    get_missing = client.get("/domains/999999", headers=alice["headers"])
+    assert get_missing.status_code == 404
+    assert get_missing.json()["code"] == "DOMAIN_NOT_FOUND"
+
+
+def test_patch_domain_updates_fields_clears_description_and_checks_conflicts(client, alice):
+    d1 = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={
+            "domain_name": "Coding",
+            "description": "Initial description",
+            "is_primary": False,
+            "minimum": 1,
+        },
+    ).json()
+    d2 = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Fitness", "minimum": 1},
+    ).json()
+
+    # Partial update omits description -> preserves it
+    patch_min = client.patch(
+        f"/domains/{d1['domain_id']}",
+        headers=alice["headers"],
+        json={"minimum": 3, "is_primary": True},
+    )
+    assert patch_min.status_code == 200
+    assert patch_min.json()["minimum"] == 3
+    assert patch_min.json()["is_primary"] is True
+    assert patch_min.json()["description"] == "Initial description"
+
+    # Explicit null clears description
+    clear_desc = client.patch(
+        f"/domains/{d1['domain_id']}",
+        headers=alice["headers"],
+        json={"description": None},
+    )
+    assert clear_desc.status_code == 200
+    assert clear_desc.json()["description"] is None
+    assert clear_desc.json()["minimum"] == 3
+
+    # Rename collision -> 409
+    collision = client.patch(
+        f"/domains/{d2['domain_id']}",
+        headers=alice["headers"],
+        json={"domain_name": " coding "},
+    )
+    assert collision.status_code == 409
+    assert collision.json()["code"] == "DOMAIN_NAME_ALREADY_EXISTS"
+
+    # Blank domain_name -> 422
+    blank_name = client.patch(
+        f"/domains/{d1['domain_id']}",
+        headers=alice["headers"],
+        json={"domain_name": "   "},
+    )
+    assert blank_name.status_code == 422
+
+    # Archive then patch -> 409 DOMAIN_ARCHIVED
+    client.delete(f"/domains/{d1['domain_id']}", headers=alice["headers"])
+    archived_patch = client.patch(
+        f"/domains/{d1['domain_id']}",
+        headers=alice["headers"],
+        json={"minimum": 4},
+    )
+    assert archived_patch.status_code == 409
+    assert archived_patch.json()["code"] == "DOMAIN_ARCHIVED"
+
+
+def test_archive_reuse_name_and_reactivate_domain_lifecycle(client, alice):
+    original = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+
+    archived = client.delete(f"/domains/{original['domain_id']}", headers=alice["headers"])
+    assert archived.status_code == 200
+    assert archived.json()["is_active"] is False
+
+    # Reuse archived name for a new active domain
+    replacement = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "coding", "minimum": 2},
+    )
+    assert replacement.status_code == 201
+    replacement_id = replacement.json()["domain_id"]
+
+    # Reactivating original conflicts with active replacement
+    conflict = client.post(
+        f"/domains/{original['domain_id']}/reactivate",
+        headers=alice["headers"],
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "DOMAIN_NAME_ALREADY_EXISTS"
+
+    # Archiving replacement allows reactivating original
+    client.delete(f"/domains/{replacement_id}", headers=alice["headers"])
+    reactivated = client.post(
+        f"/domains/{original['domain_id']}/reactivate",
+        headers=alice["headers"],
+    )
+    assert reactivated.status_code == 200
+    assert reactivated.json()["is_active"] is True
+
+
+def test_task_crud_soft_deactivate_preserves_daily_log_and_archived_domain_blocks_writes(
+    client, db_session, alice
+):
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+    domain_id = domain["domain_id"]
+
+    # Create tasks
+    t1_resp = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "  Solve 2 algorithms  ", "is_mvd": True},
+    )
+    assert t1_resp.status_code == 201
+    t1 = t1_resp.json()
+    assert t1["description"] == "Solve 2 algorithms"
+    assert t1["is_mvd"] is True
+    assert t1["is_active"] is True
+    assert t1["domain_id"] == domain_id
+    assert t1["user_id"] == alice["user_id"]
+
+    t2 = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "Read docs"},
+    ).json()
+
+    # Blank task description -> 422
+    bad_task = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "   "},
+    )
+    assert bad_task.status_code == 422
+
+    # Patch task
+    patched = client.patch(
+        f"/tasks/{t2['task_id']}",
+        headers=alice["headers"],
+        json={"description": "  Read API docs  ", "is_mvd": True},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["description"] == "Read API docs"
+    assert patched.json()["is_mvd"] is True
+    assert patched.json()["is_active"] is True
+
+    # Add a DailyLog for t2 and soft-deactivate t2
+    db_session.add(
+        DailyLog(
+            task_id=t2["task_id"],
+            user_id=alice["user_id"],
+            date=date(2026, 4, 1),
+            completed=True,
+            feedback="Great session",
+        )
+    )
+    db_session.commit()
+
+    deactivated = client.delete(f"/tasks/{t2['task_id']}", headers=alice["headers"])
+    assert deactivated.status_code == 200
+    assert deactivated.json()["is_active"] is False
+
+    preserved_logs = db_session.scalars(
+        select(DailyLog).where(DailyLog.task_id == t2["task_id"])
+    ).all()
+    assert len(preserved_logs) == 1
+    assert preserved_logs[0].completed is True
+    assert preserved_logs[0].feedback == "Great session"
+
+    # List active vs include_archived
+    active_tasks = client.get(f"/domains/{domain_id}/tasks", headers=alice["headers"])
+    assert active_tasks.status_code == 200
+    assert [t["task_id"] for t in active_tasks.json()] == [t1["task_id"]]
+
+    all_tasks = client.get(
+        f"/domains/{domain_id}/tasks?include_archived=true",
+        headers=alice["headers"],
+    )
+    assert all_tasks.status_code == 200
+    assert {t["task_id"] for t in all_tasks.json()} == {t1["task_id"], t2["task_id"]}
+
+    # Archive parent domain -> task writes return 409 DOMAIN_ARCHIVED
+    client.delete(f"/domains/{domain_id}", headers=alice["headers"])
+
+    create_under_archived = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "Blocked task"},
+    )
+    assert create_under_archived.status_code == 409
+    assert create_under_archived.json()["code"] == "DOMAIN_ARCHIVED"
+
+    patch_under_archived = client.patch(
+        f"/tasks/{t1['task_id']}",
+        headers=alice["headers"],
+        json={"description": "Blocked update"},
+    )
+    assert patch_under_archived.status_code == 409
+    assert patch_under_archived.json()["code"] == "DOMAIN_ARCHIVED"
+
+    delete_under_archived = client.delete(
+        f"/tasks/{t1['task_id']}",
+        headers=alice["headers"],
+    )
+    assert delete_under_archived.status_code == 409
+    assert delete_under_archived.json()["code"] == "DOMAIN_ARCHIVED"
+
+
+def test_cross_user_tenant_isolation_returns_404(client, alice, bob):
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "AliceSecret", "minimum": 1},
+    ).json()
+    domain_id = domain["domain_id"]
+
+    task = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "Alice private task"},
+    ).json()
+    task_id = task["task_id"]
+
+    # Bob cannot see Alice's domain in list
+    bob_domains = client.get("/domains?include_archived=true", headers=bob["headers"])
+    assert bob_domains.status_code == 200
+    assert bob_domains.json() == []
+
+    # All domain-scoped endpoints return 404 DOMAIN_NOT_FOUND
+    domain_calls = [
+        ("GET", f"/domains/{domain_id}", None),
+        ("PATCH", f"/domains/{domain_id}", {"minimum": 2}),
+        ("DELETE", f"/domains/{domain_id}", None),
+        ("POST", f"/domains/{domain_id}/reactivate", None),
+        ("POST", f"/domains/{domain_id}/tasks", {"description": "Injected"}),
+        ("GET", f"/domains/{domain_id}/tasks", None),
+    ]
+    for method, path, payload in domain_calls:
+        resp = client.request(method, path, headers=bob["headers"], json=payload)
+        assert resp.status_code == 404, f"Expected 404 for {method} {path}, got {resp.status_code}"
+        assert resp.json()["code"] == "DOMAIN_NOT_FOUND"
+
+    # All task-scoped endpoints return 404 TASK_NOT_FOUND
+    task_calls = [
+        ("PATCH", f"/tasks/{task_id}", {"description": "Hacked"}),
+        ("DELETE", f"/tasks/{task_id}", None),
+    ]
+    for method, path, payload in task_calls:
+        resp = client.request(method, path, headers=bob["headers"], json=payload)
+        assert resp.status_code == 404, f"Expected 404 for {method} {path}, got {resp.status_code}"
+        assert resp.json()["code"] == "TASK_NOT_FOUND"

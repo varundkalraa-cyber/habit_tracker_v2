@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.config import load_settings
-from app.routes import auth
+from app.routes import auth, domains, tasks
 from app.services.exceptions import AppError
 
 
@@ -20,6 +20,8 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(auth.router)
+    application.include_router(domains.router)
+    application.include_router(tasks.router)
     return application
 
 
