@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, CheckConstraint
+from sqlalchemy import CheckConstraint, DateTime, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -20,7 +20,7 @@ class User(Base):
     )
 
     password_hash: Mapped[str] = mapped_column(
-        String(100),
+        String(255),
         nullable=False
     )
 
@@ -45,6 +45,11 @@ class User(Base):
         CheckConstraint(
             "length(trim(password_hash)) > 0",
             name="ck_password_hash_not_empty"
+        ),
+        Index(
+            "uq_users_username_lower",
+            func.lower(username),
+            unique=True,
         ),
     )
 

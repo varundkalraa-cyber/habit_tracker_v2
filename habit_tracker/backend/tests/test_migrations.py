@@ -119,6 +119,19 @@ def test_upgrade_0001_to_head_preserves_all_data_and_enforces_constraints(tmp_pa
         assert logs == [(1, 1, "2026-03-01", 1, "Done")]
         assert results == [(1, 1, "2026-03-01", "WIN", None)]
 
+        # password_hash widened to VARCHAR(255) and uq_users_username_lower enforced
+        user_cols = {c["name"]: c for c in inspect(engine).get_columns("users")}
+        assert user_cols["password_hash"]["type"].length == 255
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO users (username, password_hash, created_at) "
+                        "VALUES ('ALICE', 'hash_upper', :now)"
+                    ),
+                    {"now": now},
+                )
+
         # Blank domain_name rejected by ck_domain_name_not_empty
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:
@@ -186,6 +199,18 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
                 {"now": now},
             )
 
+    command.downgrade(alembic_cfg, "0002")
+
+    with _sqlite_engine(db_url) as engine:
+        inspector = inspect(engine)
+        user_cols = {c["name"]: c for c in inspector.get_columns("users")}
+        assert user_cols["password_hash"]["type"].length == 100
+        user_index_names = {idx["name"] for idx in inspector.get_indexes("users")}
+        assert "uq_users_username_lower" not in user_index_names
+        with engine.connect() as conn:
+            user_row = conn.execute(text("SELECT user_id, username FROM users")).fetchone()
+        assert user_row == (1, "carol")
+
     command.downgrade(alembic_cfg, "0001")
 
     with _sqlite_engine(db_url) as engine:
@@ -198,8 +223,14 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
     command.upgrade(alembic_cfg, "head")
 
     with _sqlite_engine(db_url) as engine:
+        user_cols = {c["name"]: c for c in inspect(engine).get_columns("users")}
+        assert user_cols["password_hash"]["type"].length == 255
         with engine.connect() as conn:
+            version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            user_row = conn.execute(text("SELECT user_id, username FROM users")).fetchone()
             row = conn.execute(text("SELECT domain_id, domain_name, is_active FROM domains")).fetchone()
+        assert version == "0003"
+        assert user_row == (1, "carol")
         assert row == (1, "Reading", 1)
 
 
@@ -268,9 +299,20 @@ def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
                 text("SELECT domain_id, domain_name, is_active, minimum, user_id FROM domains ORDER BY domain_id")
             ).fetchall()
 
-        assert version == "0002"
+        assert version == "0003"
         assert users == [(1, "alice"), (2, "bob")]
         assert domains == [(1, "Coding", 1, 2, 1), (2, "Fitness", 1, 1, 2)]
+
+        # Case-insensitive duplicate username rejected by uq_users_username_lower
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO users (username, password_hash, created_at) "
+                        "VALUES ('Bob', 'hash_b2', :now)"
+                    ),
+                    {"now": now},
+                )
 
         # Blank domain_name rejected by ck_domain_name_not_empty
         with pytest.raises(IntegrityError):
