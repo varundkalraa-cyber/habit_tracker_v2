@@ -1,12 +1,17 @@
-from app.logic.history import expand_calendar_history
+from datetime import date
+
+from app.logic.history import expand_calendar_history, validate_date
 
 
-def warn(hist: list[dict]) -> dict:
+def warn(hist: list[dict], end_date: date | None = None) -> dict:
     """Evaluate authoritative V1 warning insights for a domain's calendar-dated history."""
+    if end_date is not None:
+        validate_date(end_date, "end_date")
+
     if not hist:
         raise ValueError("There is no data to load insights")
 
-    timeline = expand_calendar_history(hist)
+    timeline = expand_calendar_history(hist, end_date=end_date)
     trailing_week = timeline[-7:]
     trailing_window = timeline[-4:]
 

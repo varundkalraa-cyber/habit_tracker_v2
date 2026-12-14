@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -27,6 +27,13 @@ class Domain(Base):
         Boolean,
         nullable=False,
         default=False
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("1"),
     )
 
     minimum: Mapped[int] = mapped_column(
@@ -60,5 +67,17 @@ class Domain(Base):
         CheckConstraint(
             "minimum >= 1",
             name="ck_domain_minimum_positive"
+        ),
+        CheckConstraint(
+            "length(trim(domain_name)) > 0",
+            name="ck_domain_name_not_empty"
+        ),
+        Index(
+            "uq_active_domain_name_per_user",
+            "user_id",
+            func.lower(domain_name),
+            unique=True,
+            sqlite_where=text("is_active = 1"),
+            postgresql_where=text("is_active = true"),
         ),
     )

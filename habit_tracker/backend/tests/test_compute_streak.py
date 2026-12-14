@@ -248,3 +248,75 @@ def test_invalid_record_shape_and_datetime_raise_error():
     with pytest.raises(ValueError, match="Invalid date"):
         streak([{"date": datetime(2026, 3, 2, 12, 0), "status": "WIN"}])
 
+
+def test_end_date_two_trailing_unlogged_days_resets_streak():
+    # Mar 2 WIN, Mar 3 WIN, Mar 4 WIN; end_date = Mar 6 -> Mar 5 & Mar 6 unlogged (LOSS)
+    history = make_history(["WIN", "WIN", "WIN"], start=date(2026, 3, 2))
+
+    result = streak(history, end_date=date(2026, 3, 6))
+
+    assert result["current_streak"] == 0
+    assert result["misses"] == 2
+    assert result["misses_in_week"] == 2
+    assert result["window_reset"] is True
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_end_date_single_trailing_unlogged_day_pauses_streak():
+    # Mar 2 WIN, Mar 3 WIN, Mar 4 WIN; end_date = Mar 5 -> Mar 5 unlogged (LOSS)
+    history = make_history(["WIN", "WIN", "WIN"], start=date(2026, 3, 2))
+
+    result = streak(history, end_date=date(2026, 3, 5))
+
+    assert result["current_streak"] == 3
+    assert result["misses"] == 1
+    assert result["misses_in_week"] == 1
+    assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_end_date_trailing_unlogged_day_breaks_consecutive_mvd_warning():
+    # Mar 2 WIN, Mar 3 MVD, Mar 4 MVD; end_date = Mar 5 -> Mar 5 unlogged (LOSS)
+    history = make_history(["WIN", "MVD", "MVD"], start=date(2026, 3, 2))
+
+    result = streak(history, end_date=date(2026, 3, 5))
+
+    assert result["current_streak"] == 1
+    assert result["misses"] == 1
+    assert result["mvd_in_week"] == 2
+    assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_end_date_at_or_before_max_date_does_not_truncate_history():
+    history = make_history(["WIN", "WIN", "WIN"], start=date(2026, 3, 2))
+
+    assert streak(history, end_date=date(2026, 3, 4)) == streak(history)
+    assert streak(history, end_date=date(2026, 3, 2)) == streak(history)
+
+
+def test_end_date_with_empty_history_returns_zeros():
+    result = streak([], end_date=date(2026, 3, 6))
+
+    assert result == {
+        "current_streak": 0,
+        "misses": 0,
+        "misses_in_week": 0,
+        "mvd_in_week": 0,
+        "window_reset": False,
+        "consecutive_mvd_warning": False,
+    }
+
+
+def test_end_date_rejects_datetime():
+    from datetime import datetime
+
+    history = make_history(["WIN"], start=date(2026, 3, 2))
+
+    with pytest.raises(ValueError, match="Invalid end_date"):
+        streak(history, end_date=datetime(2026, 3, 5, 12, 0))
+
+    with pytest.raises(ValueError, match="Invalid end_date"):
+        streak([], end_date=datetime(2026, 3, 5, 12, 0))
+
+

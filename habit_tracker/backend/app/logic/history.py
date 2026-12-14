@@ -31,15 +31,25 @@ def validate_history(hist: list[dict]) -> dict[date, str]:
     return by_date
 
 
-def expand_calendar_history(hist: list[dict]) -> list[str]:
+def expand_calendar_history(
+    hist: list[dict],
+    end_date: date | None = None,
+) -> list[str]:
     """Validate calendar-dated domain result records and expand unlogged gaps as 'LOSS'."""
+    validated_end_date = validate_date(end_date, "end_date") if end_date is not None else None
+
     if not hist:
         return []
 
     by_date = validate_history(hist)
     min_date = min(by_date)
     max_date = max(by_date)
-    total_days = (max_date - min_date).days + 1
+    effective_end_date = (
+        validated_end_date
+        if validated_end_date is not None and validated_end_date > max_date
+        else max_date
+    )
+    total_days = (effective_end_date - min_date).days + 1
 
     return [
         by_date.get(min_date + timedelta(days=offset), "LOSS")

@@ -1,15 +1,18 @@
+from datetime import date
+
 from app.logic.history import expand_calendar_history
 
 
-def streak(hist: list[dict]) -> dict:
+def streak(hist: list[dict], end_date: date | None = None) -> dict:
     """Compute authoritative V1 streak metrics for a single domain's calendar-dated history.
 
-    Unlogged calendar days between the earliest and latest recorded dates count as 'LOSS'.
+    Unlogged calendar days between the earliest and latest recorded dates (and trailing
+    through end_date when provided and greater than the latest recorded date) count as 'LOSS'.
     Resets current_streak to 0 on only two conditions:
       1. >= 2 LOSS outcomes within a rolling 4-calendar-day window.
       2. 3 consecutive calendar-day MVD outcomes (including across week boundaries).
     """
-    timeline = expand_calendar_history(hist)
+    timeline = expand_calendar_history(hist, end_date=end_date)
 
     if not timeline:
         return {

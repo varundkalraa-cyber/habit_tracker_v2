@@ -169,3 +169,48 @@ def test_entries_older_than_seven_calendar_days_excluded_from_weekly_counts():
     assert result["window_reset"] is False
     assert result["consecutive_mvd_warning"] is False
 
+
+def test_warn_end_date_trailing_unlogged_days_trigger_window_reset():
+    # Mar 2 WIN, Mar 3 WIN; end_date = Mar 5 -> Mar 4 & Mar 5 unlogged (LOSS)
+    history = make_history(["WIN", "WIN"], start=date(2026, 3, 2))
+
+    result = warn(history, end_date=date(2026, 3, 5))
+
+    assert result["weekly_misses"] == 2
+    assert result["window_reset"] is True
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_warn_end_date_trailing_unlogged_day_breaks_consecutive_mvd_warning():
+    # Mar 2 MVD, Mar 3 MVD; end_date = Mar 4 -> Mar 4 unlogged (LOSS)
+    history = make_history(["MVD", "MVD"], start=date(2026, 3, 2))
+
+    result = warn(history, end_date=date(2026, 3, 4))
+
+    assert result["weekly_misses"] == 1
+    assert result["weekly_mvd"] == 2
+    assert result["window_reset"] is False
+    assert result["consecutive_mvd_warning"] is False
+
+
+def test_warn_end_date_at_or_before_max_date_does_not_truncate_history():
+    history = make_history(["WIN", "MVD", "MVD"], start=date(2026, 3, 2))
+
+    assert warn(history, end_date=date(2026, 3, 4)) == warn(history)
+    assert warn(history, end_date=date(2026, 3, 2)) == warn(history)
+
+
+def test_warn_empty_history_with_end_date_still_raises():
+    with pytest.raises(ValueError, match="no data"):
+        warn([], end_date=date(2026, 3, 5))
+
+
+def test_warn_end_date_rejects_datetime():
+    from datetime import datetime
+
+    history = make_history(["WIN"], start=date(2026, 3, 2))
+
+    with pytest.raises(ValueError, match="Invalid end_date"):
+        warn(history, end_date=datetime(2026, 3, 5, 12, 0))
+
+
