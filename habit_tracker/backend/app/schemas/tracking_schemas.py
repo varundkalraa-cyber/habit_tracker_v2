@@ -1,6 +1,9 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+DomainStatus = Literal["WIN", "LOSS", "MVD"]
 
 
 class DayNotesUpsert(BaseModel):
@@ -47,7 +50,7 @@ class DomainResultResponse(BaseModel):
     domain_id: int
     user_id: int
     date: date
-    status: str
+    status: DomainStatus
     mvd_reason: str | None
 
     model_config = ConfigDict(from_attributes=True)

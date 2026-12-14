@@ -60,6 +60,7 @@ def test_register_short_password_returns_422(client):
     )
 
     assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_register_blank_username_returns_422(client):
@@ -69,6 +70,7 @@ def test_register_blank_username_returns_422(client):
     )
 
     assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_login_returns_bearer_token_and_auth_me_returns_current_user(client):

@@ -2,7 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel
 
-from app.schemas.tracking_schemas import DomainResultResponse
+from app.schemas.tracking_schemas import DomainResultResponse, DomainStatus
 
 
 class DomainAnalyticsResponse(BaseModel):
@@ -53,7 +53,7 @@ class DashboardDomainItem(BaseModel):
     is_primary: bool
     minimum: int
     graded_today: bool
-    today_status: str | None
+    today_status: DomainStatus | None
     today_mvd_reason: str | None
     analytics: DomainAnalyticsResponse
 
