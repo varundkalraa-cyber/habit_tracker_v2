@@ -4,6 +4,7 @@ import threading
 
 import pytest
 from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.database.base import Base
@@ -780,3 +781,125 @@ def test_concurrent_mvd_grading_serializes_weekly_cap_exactly_one_succeeds(tmp_p
             assert len(mvd_rows) == 2
     finally:
         engine.dispose()
+
+
+def test_concurrent_grading_with_prior_shared_read_lock_serializes_cleanly(tmp_path):
+    engine, session_factory = _make_file_sqlite_sessionmaker(tmp_path)
+    try:
+        today = date(2026, 5, 10)  # Sunday
+        mon = date(2026, 5, 4)
+        tue = date(2026, 5, 5)
+        wed = date(2026, 5, 6)
+
+        with session_factory() as setup_session:
+            user = _create_user(setup_session, "alice")
+            domain = _create_domain(setup_session, user.user_id, name="Coding", minimum=2)
+            mvd_task = _create_task(
+                setup_session, user.user_id, domain.domain_id, "MVD task", is_mvd=True
+            )
+            grade_domain_day(
+                setup_session,
+                user_id=user.user_id,
+                domain_id=domain.domain_id,
+                target_date=mon,
+                mvd_status=True,
+                mvd_reason="First MVD",
+                tasks=[{"task_id": mvd_task.task_id, "completed": True}],
+                today=today,
+            )
+            user_id = user.user_id
+            domain_id = domain.domain_id
+            mvd_task_id = mvd_task.task_id
+
+        barrier = threading.Barrier(2)
+
+        def worker(target_day: date):
+            with session_factory() as session:
+                # Simulate get_current_user holding a SHARED read lock on the session
+                loaded_user = session.get(User, user_id)
+                assert loaded_user is not None
+                barrier.wait()
+                try:
+                    res = grade_domain_day(
+                        session,
+                        user_id=user_id,
+                        domain_id=domain_id,
+                        target_date=target_day,
+                        mvd_status=True,
+                        mvd_reason=f"MVD on {target_day.isoformat()}",
+                        tasks=[{"task_id": mvd_task_id, "completed": True}],
+                        today=today,
+                    )
+                    return ("OK", res.status)
+                except DomainValidationError as exc:
+                    return ("ERR", exc.code)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(worker, tue)
+            f2 = pool.submit(worker, wed)
+            outcomes = [f1.result(), f2.result()]
+
+        assert sorted(outcomes) == [
+            ("ERR", "MVD_WEEKLY_LIMIT_EXHAUSTED"),
+            ("OK", "MVD"),
+        ]
+    finally:
+        engine.dispose()
+
+
+def test_grade_domain_day_maps_residual_integrity_error_to_concurrent_modification(
+    db_session, monkeypatch
+):
+    user = _create_user(db_session)
+    domain = _create_domain(db_session, user.user_id, name="Coding", minimum=1)
+    task = _create_task(db_session, user.user_id, domain.domain_id, "Solve problem")
+    today = date(2026, 5, 10)
+
+    # 1. IntegrityError during inline DailyLog upsert -> 409 CONCURRENT_MODIFICATION
+    real_execute = db_session.execute
+
+    def fail_on_daily_log_insert(statement, *args, **kwargs):
+        if (
+            getattr(statement, "is_insert", False)
+            and getattr(statement.table, "name", None) == DailyLog.__tablename__
+        ):
+            raise IntegrityError("INSERT INTO daily_logs", {}, Exception("simulated race"))
+        return real_execute(statement, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(db_session, "execute", fail_on_daily_log_insert)
+        with pytest.raises(ConflictError) as exc_inline:
+            grade_domain_day(
+                db_session,
+                user_id=user.user_id,
+                domain_id=domain.domain_id,
+                target_date=today,
+                tasks=[{"task_id": task.task_id, "completed": True, "feedback": "race"}],
+                today=today,
+            )
+
+    assert exc_inline.value.status_code == 409
+    assert exc_inline.value.code == "CONCURRENT_MODIFICATION"
+    assert db_session.scalars(select(DailyLog)).all() == []
+    assert db_session.scalars(select(DomainResult)).all() == []
+
+    # 2. IntegrityError during DomainResult commit -> 409 CONCURRENT_MODIFICATION
+    def fail_on_commit():
+        raise IntegrityError("INSERT INTO domain_results", {}, Exception("simulated race"))
+
+    with monkeypatch.context() as mp:
+        mp.setattr(db_session, "commit", fail_on_commit)
+        with pytest.raises(ConflictError) as exc_commit:
+            grade_domain_day(
+                db_session,
+                user_id=user.user_id,
+                domain_id=domain.domain_id,
+                target_date=today,
+                tasks=[{"task_id": task.task_id, "completed": True, "feedback": "race"}],
+                today=today,
+            )
+
+    assert exc_commit.value.status_code == 409
+    assert exc_commit.value.code == "CONCURRENT_MODIFICATION"
+    assert db_session.scalars(select(DailyLog)).all() == []
+    assert db_session.scalars(select(DomainResult)).all() == []

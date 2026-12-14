@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +17,7 @@ from app.models.domain_results import DomainResult
 from app.models.domains import Domain
 from app.models.tasks import Task
 from app.services.exceptions import (
+    AppError,
     ConflictError,
     DomainValidationError,
     NotFoundError,
@@ -86,6 +87,35 @@ def _validate_feedback(feedback: str | None) -> str | None:
     return feedback
 
 
+def _upsert_daily_log_row(
+    session: Session,
+    *,
+    task_id: int,
+    user_id: int,
+    target_date: date,
+    completed: bool,
+    feedback: str | None,
+) -> None:
+    stmt = (
+        _dialect_insert(session, DailyLog)
+        .values(
+            task_id=task_id,
+            user_id=user_id,
+            date=target_date,
+            completed=completed,
+            feedback=feedback,
+        )
+        .on_conflict_do_update(
+            index_elements=["task_id", "user_id", "date"],
+            set_={
+                "completed": completed,
+                "feedback": feedback,
+            },
+        )
+    )
+    session.execute(stmt)
+
+
 def upsert_daily_log(
     session: Session,
     user_id: int,
@@ -127,24 +157,14 @@ def upsert_daily_log(
 
     validated_feedback = _validate_feedback(feedback)
 
-    stmt = (
-        _dialect_insert(session, DailyLog)
-        .values(
-            task_id=task_id,
-            user_id=user_id,
-            date=target_date,
-            completed=completed,
-            feedback=validated_feedback,
-        )
-        .on_conflict_do_update(
-            index_elements=["task_id", "user_id", "date"],
-            set_={
-                "completed": completed,
-                "feedback": validated_feedback,
-            },
-        )
+    _upsert_daily_log_row(
+        session,
+        task_id=task_id,
+        user_id=user_id,
+        target_date=target_date,
+        completed=completed,
+        feedback=validated_feedback,
     )
-    session.execute(stmt)
     session.commit()
 
     log = session.get(DailyLog, (task_id, user_id, target_date), populate_existing=True)
@@ -180,179 +200,165 @@ def grade_domain_day(
     bind = session.get_bind()
     dialect_name = bind.dialect.name if bind is not None else "sqlite"
 
-    if dialect_name == "postgresql":
-        domain = session.scalar(
-            select(Domain)
-            .where(Domain.domain_id == domain_id, Domain.user_id == user_id)
-            .with_for_update()
-        )
-    else:
-        session.execute(
-            text(
-                "UPDATE domains SET domain_id = domain_id "
-                "WHERE domain_id = :domain_id AND user_id = :user_id"
-            ),
-            {"domain_id": domain_id, "user_id": user_id},
-        )
-        domain = session.scalar(
-            select(Domain).where(
-                Domain.domain_id == domain_id,
-                Domain.user_id == user_id,
+    if dialect_name == "sqlite":
+        if (
+            session.in_transaction()
+            and not session.new
+            and not session.dirty
+            and not session.deleted
+        ):
+            session.rollback()
+        if not session.in_transaction():
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+    try:
+        if dialect_name == "postgresql":
+            domain = session.scalar(
+                select(Domain)
+                .where(Domain.domain_id == domain_id, Domain.user_id == user_id)
+                .with_for_update()
             )
-        )
-
-    if domain is None:
-        session.rollback()
-        raise NotFoundError("DOMAIN_NOT_FOUND", "Domain not found.")
-
-    if not domain.is_active:
-        session.rollback()
-        raise ConflictError(
-            "DOMAIN_ARCHIVED",
-            "Cannot grade an archived domain.",
-        )
-
-    active_tasks = list(
-        session.scalars(
-            select(Task).where(
-                Task.domain_id == domain_id,
-                Task.user_id == user_id,
-                Task.is_active.is_(True),
-            )
-        ).all()
-    )
-    active_task_ids = {t.task_id for t in active_tasks}
-
-    if tasks is not None:
-        seen_task_ids: set[int] = set()
-        normalized_items: list[tuple[int, bool, str | None]] = []
-        for item in tasks:
-            t_id, completed, feedback = _extract_inline_task(item)
-            if t_id in seen_task_ids or t_id not in active_task_ids:
-                session.rollback()
-                raise DomainValidationError(
-                    "INVALID_TASK_FOR_DOMAIN",
-                    "Inline tasks must be unique active tasks belonging to this domain.",
+        else:
+            domain = session.scalar(
+                select(Domain).where(
+                    Domain.domain_id == domain_id,
+                    Domain.user_id == user_id,
                 )
-            seen_task_ids.add(t_id)
-            try:
-                validated_feedback = _validate_feedback(feedback)
-            except DomainValidationError:
-                session.rollback()
-                raise
-            normalized_items.append((t_id, completed, validated_feedback))
+            )
 
-        for t_id, completed, validated_feedback in normalized_items:
-            log_stmt = (
-                _dialect_insert(session, DailyLog)
-                .values(
+        if domain is None:
+            raise NotFoundError("DOMAIN_NOT_FOUND", "Domain not found.")
+
+        if not domain.is_active:
+            raise ConflictError(
+                "DOMAIN_ARCHIVED",
+                "Cannot grade an archived domain.",
+            )
+
+        active_tasks = list(
+            session.scalars(
+                select(Task).where(
+                    Task.domain_id == domain_id,
+                    Task.user_id == user_id,
+                    Task.is_active.is_(True),
+                )
+            ).all()
+        )
+        active_task_ids = {t.task_id for t in active_tasks}
+
+        if tasks is not None:
+            seen_task_ids: set[int] = set()
+            normalized_items: list[tuple[int, bool, str | None]] = []
+            for item in tasks:
+                t_id, completed, feedback = _extract_inline_task(item)
+                if t_id in seen_task_ids or t_id not in active_task_ids:
+                    raise DomainValidationError(
+                        "INVALID_TASK_FOR_DOMAIN",
+                        "Inline tasks must be unique active tasks belonging to this domain.",
+                    )
+                seen_task_ids.add(t_id)
+                validated_feedback = _validate_feedback(feedback)
+                normalized_items.append((t_id, completed, validated_feedback))
+
+            for t_id, completed, validated_feedback in normalized_items:
+                _upsert_daily_log_row(
+                    session,
                     task_id=t_id,
                     user_id=user_id,
-                    date=target_date,
+                    target_date=target_date,
                     completed=completed,
                     feedback=validated_feedback,
                 )
-                .on_conflict_do_update(
-                    index_elements=["task_id", "user_id", "date"],
-                    set_={
-                        "completed": completed,
-                        "feedback": validated_feedback,
-                    },
+
+        trimmed_reason: str | None = None
+        if mvd_status:
+            if mvd_reason is None or not mvd_reason.strip():
+                raise DomainValidationError(
+                    "MVD_REASON_REQUIRED",
+                    "A non-empty mvd_reason is required when mvd_status is True.",
                 )
-            )
-            session.execute(log_stmt)
+            trimmed_reason = mvd_reason.strip()
+            if len(trimmed_reason) > _MAX_MVD_REASON_LENGTH:
+                raise DomainValidationError(
+                    "INVALID_MVD_REASON",
+                    f"MVD reason must be at most {_MAX_MVD_REASON_LENGTH} characters.",
+                )
 
-    trimmed_reason: str | None = None
-    if mvd_status:
-        if mvd_reason is None or not mvd_reason.strip():
-            session.rollback()
-            raise DomainValidationError(
-                "MVD_REASON_REQUIRED",
-                "A non-empty mvd_reason is required when mvd_status is True.",
-            )
-        trimmed_reason = mvd_reason.strip()
-        if len(trimmed_reason) > _MAX_MVD_REASON_LENGTH:
-            session.rollback()
-            raise DomainValidationError(
-                "INVALID_MVD_REASON",
-                f"MVD reason must be at most {_MAX_MVD_REASON_LENGTH} characters.",
-            )
+            active_mvd_tasks = [t for t in active_tasks if t.is_mvd]
+            if not active_mvd_tasks:
+                raise DomainValidationError(
+                    "NO_ACTIVE_MVD_TASKS",
+                    "Cannot grade as MVD because this domain has no active MVD tasks.",
+                )
 
-        active_mvd_tasks = [t for t in active_tasks if t.is_mvd]
-        if not active_mvd_tasks:
-            session.rollback()
-            raise DomainValidationError(
-                "NO_ACTIVE_MVD_TASKS",
-                "Cannot grade as MVD because this domain has no active MVD tasks.",
+            monday = target_date - timedelta(days=target_date.weekday())
+            sunday = monday + timedelta(days=6)
+            week_rows = session.scalars(
+                select(DomainResult).where(
+                    DomainResult.domain_id == domain_id,
+                    DomainResult.user_id == user_id,
+                    DomainResult.date >= monday,
+                    DomainResult.date <= sunday,
+                    DomainResult.date != target_date,
+                )
+            ).all()
+            remaining = check_mvd_limit(
+                [{"date": row.date, "status": row.status} for row in week_rows],
+                today=sunday,
             )
+            if remaining == 0:
+                raise DomainValidationError(
+                    "MVD_WEEKLY_LIMIT_EXHAUSTED",
+                    "Weekly MVD limit (2 per Monday-Sunday week) has been exhausted for this domain.",
+                )
 
-        monday = target_date - timedelta(days=target_date.weekday())
-        sunday = monday + timedelta(days=6)
-        week_rows = session.scalars(
-            select(DomainResult).where(
-                DomainResult.domain_id == domain_id,
-                DomainResult.user_id == user_id,
-                DomainResult.date >= monday,
-                DomainResult.date <= sunday,
-                DomainResult.date != target_date,
-            )
-        ).all()
-        remaining = check_mvd_limit(
-            [{"date": row.date, "status": row.status} for row in week_rows],
-            today=sunday,
+        if active_task_ids:
+            daily_logs = session.scalars(
+                select(DailyLog).where(
+                    DailyLog.user_id == user_id,
+                    DailyLog.date == target_date,
+                    DailyLog.task_id.in_(active_task_ids),
+                )
+            ).all()
+            log_map = {log.task_id: bool(log.completed) for log in daily_logs}
+        else:
+            log_map = {}
+
+        task_dicts = [{"done": log_map.get(t.task_id, False)} for t in active_tasks]
+        mvd_task_dicts = [
+            {"done": log_map.get(t.task_id, False)} for t in active_tasks if t.is_mvd
+        ]
+
+        computed_status = compute_domain(
+            tasks=task_dicts,
+            minimum=domain.minimum,
+            mvd_tasks=mvd_task_dicts,
+            mvd_status=mvd_status,
         )
-        if remaining == 0:
-            session.rollback()
-            raise DomainValidationError(
-                "MVD_WEEKLY_LIMIT_EXHAUSTED",
-                "Weekly MVD limit (2 per Monday-Sunday week) has been exhausted for this domain.",
+        stored_reason = trimmed_reason if computed_status == "MVD" else None
+
+        result_stmt = (
+            _dialect_insert(session, DomainResult)
+            .values(
+                domain_id=domain_id,
+                user_id=user_id,
+                date=target_date,
+                status=computed_status,
+                mvd_reason=stored_reason,
             )
-
-    if active_task_ids:
-        daily_logs = session.scalars(
-            select(DailyLog).where(
-                DailyLog.user_id == user_id,
-                DailyLog.date == target_date,
-                DailyLog.task_id.in_(active_task_ids),
+            .on_conflict_do_update(
+                index_elements=["domain_id", "user_id", "date"],
+                set_={
+                    "status": computed_status,
+                    "mvd_reason": stored_reason,
+                },
             )
-        ).all()
-        log_map = {log.task_id: bool(log.completed) for log in daily_logs}
-    else:
-        log_map = {}
-
-    task_dicts = [{"done": log_map.get(t.task_id, False)} for t in active_tasks]
-    mvd_task_dicts = [
-        {"done": log_map.get(t.task_id, False)} for t in active_tasks if t.is_mvd
-    ]
-
-    computed_status = compute_domain(
-        tasks=task_dicts,
-        minimum=domain.minimum,
-        mvd_tasks=mvd_task_dicts,
-        mvd_status=mvd_status,
-    )
-    stored_reason = trimmed_reason if computed_status == "MVD" else None
-
-    result_stmt = (
-        _dialect_insert(session, DomainResult)
-        .values(
-            domain_id=domain_id,
-            user_id=user_id,
-            date=target_date,
-            status=computed_status,
-            mvd_reason=stored_reason,
         )
-        .on_conflict_do_update(
-            index_elements=["domain_id", "user_id", "date"],
-            set_={
-                "status": computed_status,
-                "mvd_reason": stored_reason,
-            },
-        )
-    )
-    try:
         session.execute(result_stmt)
         session.commit()
+    except AppError:
+        session.rollback()
+        raise
     except IntegrityError as exc:
         session.rollback()
         raise ConflictError(

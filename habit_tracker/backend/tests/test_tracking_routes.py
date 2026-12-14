@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import get_today
 from app.dependencies import get_db
@@ -356,3 +357,37 @@ def test_put_domain_result_grading_mvd_guardrails_and_tenant_isolation(
     )
     assert r_archived.status_code == 409
     assert r_archived.json()["code"] == "DOMAIN_ARCHIVED"
+
+
+def test_put_domain_result_concurrent_modification_returns_409(
+    client, db_session, alice, monkeypatch
+):
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+    domain_id = domain["domain_id"]
+    task = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "Solve 1 problem", "is_mvd": False},
+    ).json()
+
+    def fail_on_commit():
+        raise IntegrityError("INSERT INTO domain_results", {}, Exception("simulated race"))
+
+    monkeypatch.setattr(db_session, "commit", fail_on_commit)
+
+    resp = client.put(
+        f"/days/2025-01-06/domains/{domain_id}/result",
+        headers=alice["headers"],
+        json={
+            "mvd_status": False,
+            "tasks": [{"task_id": task["task_id"], "completed": True}],
+        },
+    )
+    assert resp.status_code == 409
+    body = resp.json()
+    assert body["code"] == "CONCURRENT_MODIFICATION"
+    assert isinstance(body["detail"], str) and body["detail"]
