@@ -17,4 +17,4 @@ __pycache__/
 # Database
 *.db
 
-*.agent
+*.agent/skills
