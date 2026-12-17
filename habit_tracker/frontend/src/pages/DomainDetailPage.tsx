@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Flame } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { fetchDomain, fetchDomainAnalytics, fetchDomainResults } from "../api/domains";
@@ -13,78 +13,92 @@ function isDomainNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.code === "DOMAIN_NOT_FOUND");
 }
 
-export function DomainDetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const parsedId = id && /^\d+$/.test(id) ? Number(id) : null;
-  const isValidId = parsedId !== null && parsedId > 0;
-  const domainId = isValidId ? parsedId : 0;
+function BackToDomainsLink() {
+  return (
+    <Link
+      to="/domains"
+      className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+    >
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+      <span>Back to Domains</span>
+    </Link>
+  );
+}
+
+interface MetricCardProps {
+  label: string;
+  value: ReactNode;
+  size?: "lg" | "md";
+}
+
+function MetricCard({ label, value, size = "lg" }: MetricCardProps) {
+  return (
+    <Card className="space-y-1">
+      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
+      <p
+        className={`font-semibold text-slate-900 dark:text-white ${
+          size === "lg" ? "text-xl" : "text-base"
+        }`}
+      >
+        {value}
+      </p>
+    </Card>
+  );
+}
+
+function DomainNotFoundView({ message }: { message: string }) {
+  return (
+    <div className="space-y-4">
+      <BackToDomainsLink />
+      <Card className="space-y-3 py-8 text-center">
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Domain not found</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400">{message}</p>
+      </Card>
+    </div>
+  );
+}
+
+function DomainDetailContent({ domainId }: { domainId: number }) {
   const today = getLocalToday();
 
-  const [startDateDraft, setStartDateDraft] = useState("");
-  const [endDateDraft, setEndDateDraft] = useState("");
+  const [draftRange, setDraftRange] = useState<DateRangeFilter>({});
   const [appliedRange, setAppliedRange] = useState<DateRangeFilter>({});
 
   const domainQuery = useQuery({
     queryKey: queryKeys.domain(domainId),
     queryFn: () => fetchDomain(domainId),
-    enabled: isValidId,
   });
 
   const analyticsQuery = useQuery({
     queryKey: queryKeys.domainAnalytics(domainId, today),
     queryFn: () => fetchDomainAnalytics(domainId, today),
-    enabled: isValidId,
   });
 
   const resultsQuery = useQuery({
     queryKey: queryKeys.domainResults(domainId, appliedRange),
     queryFn: () => fetchDomainResults(domainId, appliedRange),
-    enabled: isValidId,
   });
 
-  const notFoundError =
-    !isValidId ||
-    isDomainNotFoundError(domainQuery.error) ||
-    isDomainNotFoundError(analyticsQuery.error);
-
-  if (notFoundError) {
+  if (isDomainNotFoundError(domainQuery.error) || isDomainNotFoundError(analyticsQuery.error)) {
     const detailMessage =
       domainQuery.error instanceof ApiError
         ? domainQuery.error.message
         : analyticsQuery.error instanceof ApiError
           ? analyticsQuery.error.message
           : "Domain not found.";
-
-    return (
-      <div className="space-y-4">
-        <Link
-          to="/domains"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Domains</span>
-        </Link>
-        <Card className="space-y-3 py-8 text-center">
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-            Domain not found
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">{detailMessage}</p>
-        </Card>
-      </div>
-    );
+    return <DomainNotFoundView message={detailMessage} />;
   }
 
   const handleApplyFilter = (event: FormEvent) => {
     event.preventDefault();
     setAppliedRange({
-      startDate: startDateDraft || null,
-      endDate: endDateDraft || null,
+      startDate: draftRange.startDate || null,
+      endDate: draftRange.endDate || null,
     });
   };
 
   const handleClearFilter = () => {
-    setStartDateDraft("");
-    setEndDateDraft("");
+    setDraftRange({});
     setAppliedRange({});
   };
 
@@ -102,21 +116,35 @@ export function DomainDetailPage() {
   const results = resultsQuery.data ?? [];
   const isLoadingHeader = domainQuery.isLoading || analyticsQuery.isLoading;
   const hasFilterValues =
-    Boolean(startDateDraft) ||
-    Boolean(endDateDraft) ||
+    Boolean(draftRange.startDate) ||
+    Boolean(draftRange.endDate) ||
     Boolean(appliedRange.startDate) ||
     Boolean(appliedRange.endDate);
+
+  const metrics: MetricCardProps[] = analytics
+    ? [
+        {
+          label: "Current Streak",
+          value: (
+            <span className="inline-flex items-center gap-1.5">
+              <Flame className="h-5 w-5 text-amber-500" aria-hidden="true" />
+              <span>{analytics.current_streak}</span>
+            </span>
+          ),
+        },
+        { label: "Total Misses", value: analytics.misses },
+        { label: "Weekly Misses", value: analytics.weekly_misses },
+        { label: "Weekly MVDs", value: analytics.weekly_mvd },
+        { label: "Remaining MVDs", value: `${analytics.remaining_mvd_this_week} / 2` },
+        { label: "Evaluation Cutoff", value: analytics.evaluation_cutoff, size: "md" },
+        { label: "Graded Today", value: analytics.graded_today ? "Yes" : "No", size: "md" },
+      ]
+    : [];
 
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <Link
-          to="/domains"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Domains</span>
-        </Link>
+        <BackToDomainsLink />
 
         {domain ? (
           <div className="space-y-1">
@@ -172,69 +200,14 @@ export function DomainDetailPage() {
           ) : null}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Current Streak
-              </p>
-              <p className="inline-flex items-center gap-1.5 text-xl font-semibold text-slate-900 dark:text-white">
-                <Flame className="h-5 w-5 text-amber-500" aria-hidden="true" />
-                <span>{analytics.current_streak}</span>
-              </p>
-            </Card>
-
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Total Misses
-              </p>
-              <p className="text-xl font-semibold text-slate-900 dark:text-white">
-                {analytics.misses}
-              </p>
-            </Card>
-
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Weekly Misses
-              </p>
-              <p className="text-xl font-semibold text-slate-900 dark:text-white">
-                {analytics.weekly_misses}
-              </p>
-            </Card>
-
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Weekly MVDs
-              </p>
-              <p className="text-xl font-semibold text-slate-900 dark:text-white">
-                {analytics.weekly_mvd}
-              </p>
-            </Card>
-
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Remaining MVDs
-              </p>
-              <p className="text-xl font-semibold text-slate-900 dark:text-white">
-                {analytics.remaining_mvd_this_week} / 2
-              </p>
-            </Card>
-
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Evaluation Cutoff
-              </p>
-              <p className="text-base font-semibold text-slate-900 dark:text-white">
-                {analytics.evaluation_cutoff}
-              </p>
-            </Card>
-
-            <Card className="space-y-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Graded Today
-              </p>
-              <p className="text-base font-semibold text-slate-900 dark:text-white">
-                {analytics.graded_today ? "Yes" : "No"}
-              </p>
-            </Card>
+            {metrics.map((metric) => (
+              <MetricCard
+                key={metric.label}
+                label={metric.label}
+                value={metric.value}
+                size={metric.size}
+              />
+            ))}
           </div>
         </div>
       ) : null}
@@ -261,8 +234,13 @@ export function DomainDetailPage() {
               <input
                 id="results-start-date"
                 type="date"
-                value={startDateDraft}
-                onChange={(event) => setStartDateDraft(event.target.value)}
+                value={draftRange.startDate ?? ""}
+                onChange={(event) =>
+                  setDraftRange((prev) => ({
+                    ...prev,
+                    startDate: event.target.value || null,
+                  }))
+                }
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
@@ -277,8 +255,13 @@ export function DomainDetailPage() {
               <input
                 id="results-end-date"
                 type="date"
-                value={endDateDraft}
-                onChange={(event) => setEndDateDraft(event.target.value)}
+                value={draftRange.endDate ?? ""}
+                onChange={(event) =>
+                  setDraftRange((prev) => ({
+                    ...prev,
+                    endDate: event.target.value || null,
+                  }))
+                }
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
@@ -345,4 +328,16 @@ export function DomainDetailPage() {
       </Card>
     </div>
   );
+}
+
+export function DomainDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const parsedId = id && /^\d+$/.test(id) ? Number(id) : null;
+  const isValidId = parsedId !== null && parsedId > 0;
+
+  if (!isValidId) {
+    return <DomainNotFoundView message="Domain not found." />;
+  }
+
+  return <DomainDetailContent key={parsedId} domainId={parsedId} />;
 }

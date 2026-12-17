@@ -1,11 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Check, ChevronLeft, ChevronRight, Layers } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Calendar, ChevronLeft, ChevronRight, Layers } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { formatApiErrorBanner } from "../api/errors";
 import { queryKeys } from "../api/queryKeys";
-import { fetchDay, upsertDayNotes } from "../api/tracking";
-import type { DayDetailResponse } from "../api/types";
+import { fetchDay } from "../api/tracking";
+import { DayNotesCard } from "../components/tracking/DayNotesCard";
 import { DomainCheckInCard } from "../components/tracking/DomainCheckInCard";
 import { Banner, Button, Card } from "../components/ui";
 import { getLocalToday, isValidIsoDate, shiftLocalDate } from "../utils/date";
@@ -13,7 +12,6 @@ import { getLocalToday, isValidIsoDate, shiftLocalDate } from "../utils/date";
 export function HistoryPage() {
   const { date: dateParam } = useParams<{ date?: string }>();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const today = getLocalToday();
 
   const needsRedirect =
@@ -21,46 +19,11 @@ export function HistoryPage() {
   const selectedDate = !dateParam || needsRedirect ? today : dateParam;
   const isAtToday = selectedDate >= today;
 
-  const [notesDraft, setNotesDraft] = useState("");
-  const [notesSyncedForDate, setNotesSyncedForDate] = useState<string | null>(null);
-  const [notesSavedNotice, setNotesSavedNotice] = useState(false);
-
   const dayQuery = useQuery({
     queryKey: queryKeys.day(selectedDate),
     queryFn: () => fetchDay(selectedDate),
     enabled: !needsRedirect,
   });
-
-  const notesMutation = useMutation({
-    mutationFn: (notes: string | null) => upsertDayNotes(selectedDate, { notes }),
-    onSuccess: (saved) => {
-      queryClient.setQueryData<DayDetailResponse>(queryKeys.day(selectedDate), (prev) =>
-        prev ? { ...prev, notes: saved.notes } : prev
-      );
-      setNotesDraft(saved.notes ?? "");
-      setNotesSavedNotice(true);
-    },
-  });
-
-  useEffect(() => {
-    setNotesSavedNotice(false);
-    notesMutation.reset();
-    if (dayQuery.data?.date === selectedDate) {
-      setNotesDraft(dayQuery.data.notes ?? "");
-      setNotesSyncedForDate(selectedDate);
-    } else {
-      setNotesDraft("");
-      setNotesSyncedForDate(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate]);
-
-  useEffect(() => {
-    if (dayQuery.data && dayQuery.data.date === selectedDate && notesSyncedForDate !== selectedDate) {
-      setNotesDraft(dayQuery.data.notes ?? "");
-      setNotesSyncedForDate(selectedDate);
-    }
-  }, [dayQuery.data, selectedDate, notesSyncedForDate]);
 
   if (needsRedirect) {
     return <Navigate to={`/history/${today}`} replace />;
@@ -81,20 +44,9 @@ export function HistoryPage() {
     navigateToDate(shiftLocalDate(selectedDate, 1));
   };
 
-  const handleSaveNotes = (event: FormEvent) => {
-    event.preventDefault();
-    setNotesSavedNotice(false);
-    const trimmed = notesDraft.trim();
-    notesMutation.mutate(trimmed.length > 0 ? trimmed : null);
-  };
-
   const loadError = formatApiErrorBanner(
     dayQuery.error,
     "Failed to load historical day data."
-  );
-  const notesError = formatApiErrorBanner(
-    notesMutation.error,
-    "Failed to save day notes."
   );
 
   const domains = dayQuery.data?.domains ?? [];
@@ -177,53 +129,13 @@ export function HistoryPage() {
         </Banner>
       ) : null}
 
-      <Card className="space-y-3">
-        <form onSubmit={handleSaveNotes} className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="history-day-notes"
-              className="text-sm font-medium text-slate-800 dark:text-slate-200"
-            >
-              Day Notes
-            </label>
-            {notesSavedNotice ? (
-              <span
-                role="status"
-                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Notes saved
-              </span>
-            ) : null}
-          </div>
-          <textarea
-            id="history-day-notes"
-            rows={2}
-            value={notesDraft}
-            onChange={(event) => {
-              setNotesDraft(event.target.value);
-              if (notesSavedNotice) setNotesSavedNotice(false);
-            }}
-            placeholder="Capture day-level context, energy level, or blockers..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-          />
-          {notesError ? (
-            <Banner tone="error" title={notesError.title}>
-              {notesError.message}
-            </Banner>
-          ) : null}
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              variant="secondary"
-              size="sm"
-              disabled={notesMutation.isPending}
-            >
-              {notesMutation.isPending ? "Saving..." : "Save Notes"}
-            </Button>
-          </div>
-        </form>
-      </Card>
+      <DayNotesCard
+        key={selectedDate}
+        date={selectedDate}
+        initialNotes={dayQuery.data?.notes}
+        isLoaded={Boolean(dayQuery.data && dayQuery.data.date === selectedDate)}
+        inputId="history-day-notes"
+      />
 
       {dayQuery.isLoading ? (
         <Card>
@@ -240,7 +152,7 @@ export function HistoryPage() {
             No Domains recorded for {selectedDate}
           </h2>
           <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-slate-400">
-            Create an active Domain to start logging habits or select another date.
+            Create an active Domain to start logging Tasks or select another date.
           </p>
           <div className="pt-1">
             <Link

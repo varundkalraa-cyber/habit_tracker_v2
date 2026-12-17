@@ -285,9 +285,17 @@ describe("History View", () => {
           task_id: 31,
           description: "Anki flashcards",
           is_mvd: true,
-          is_active: true,
+          is_active: false,
           completed: true,
           feedback: "50 cards reviewed",
+        },
+        {
+          task_id: 32,
+          description: "Podcast listening",
+          is_mvd: false,
+          is_active: false,
+          completed: false,
+          feedback: null,
         },
       ],
     };
@@ -342,6 +350,10 @@ describe("History View", () => {
     });
     expect(archivedCheckbox).toBeDisabled();
     expect(archivedCheckbox).toBeChecked();
+
+    // Neutral recorded-activity summary instead of active-task "more for WIN" prompt
+    expect(within(spanishCard).getByText("1 / 2 recorded tasks completed")).toBeInTheDocument();
+    expect(within(spanishCard).queryByText(/more for win/i)).not.toBeInTheDocument();
 
     // No grading controls or note buttons on archived domain
     expect(

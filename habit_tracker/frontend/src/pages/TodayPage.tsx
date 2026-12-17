@@ -1,13 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Check, Layers } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Calendar, Layers } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatApiErrorBanner } from "../api/errors";
 import { queryKeys } from "../api/queryKeys";
-import { fetchDashboard, fetchDay, upsertDayNotes } from "../api/tracking";
-import type { DashboardDomainItem, DayDetailResponse, DayDomainView } from "../api/types";
+import { fetchDashboard, fetchDay } from "../api/tracking";
+import type { DashboardDomainItem, DayDomainView } from "../api/types";
+import { DayNotesCard } from "../components/tracking/DayNotesCard";
 import { DomainCheckInCard } from "../components/tracking/DomainCheckInCard";
-import { Banner, Button, Card } from "../components/ui";
+import { Banner, Card } from "../components/ui";
 import { getLocalToday } from "../utils/date";
 
 function buildDayDomainFallback(item: DashboardDomainItem): DayDomainView {
@@ -33,11 +33,6 @@ function buildDayDomainFallback(item: DashboardDomainItem): DayDomainView {
 
 export function TodayPage() {
   const today = getLocalToday();
-  const queryClient = useQueryClient();
-
-  const [notesDraft, setNotesDraft] = useState("");
-  const [notesSyncedForDate, setNotesSyncedForDate] = useState<string | null>(null);
-  const [notesSavedNotice, setNotesSavedNotice] = useState(false);
 
   const dashboardQuery = useQuery({
     queryKey: queryKeys.dashboard(today),
@@ -48,31 +43,6 @@ export function TodayPage() {
     queryKey: queryKeys.day(today),
     queryFn: () => fetchDay(today),
   });
-
-  useEffect(() => {
-    if (dayQuery.data && notesSyncedForDate !== dayQuery.data.date) {
-      setNotesDraft(dayQuery.data.notes ?? "");
-      setNotesSyncedForDate(dayQuery.data.date);
-    }
-  }, [dayQuery.data, notesSyncedForDate]);
-
-  const notesMutation = useMutation({
-    mutationFn: (notes: string | null) => upsertDayNotes(today, { notes }),
-    onSuccess: (saved) => {
-      queryClient.setQueryData<DayDetailResponse>(queryKeys.day(today), (prev) =>
-        prev ? { ...prev, notes: saved.notes } : prev
-      );
-      setNotesDraft(saved.notes ?? "");
-      setNotesSavedNotice(true);
-    },
-  });
-
-  const handleSaveNotes = (event: FormEvent) => {
-    event.preventDefault();
-    setNotesSavedNotice(false);
-    const trimmed = notesDraft.trim();
-    notesMutation.mutate(trimmed.length > 0 ? trimmed : null);
-  };
 
   const dayDomainById = new Map<number, DayDomainView>(
     (dayQuery.data?.domains ?? []).map((domain) => [domain.domain_id, domain])
@@ -99,10 +69,6 @@ export function TodayPage() {
     dashboardQuery.error ?? dayQuery.error,
     "Failed to load today's dashboard and check-in data."
   );
-  const notesError = formatApiErrorBanner(
-    notesMutation.error,
-    "Failed to save day notes."
-  );
 
   return (
     <div className="space-y-6">
@@ -124,53 +90,13 @@ export function TodayPage() {
         </Banner>
       ) : null}
 
-      <Card className="space-y-3">
-        <form onSubmit={handleSaveNotes} className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="today-day-notes"
-              className="text-sm font-medium text-slate-800 dark:text-slate-200"
-            >
-              Day Notes
-            </label>
-            {notesSavedNotice ? (
-              <span
-                role="status"
-                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Notes saved
-              </span>
-            ) : null}
-          </div>
-          <textarea
-            id="today-day-notes"
-            rows={2}
-            value={notesDraft}
-            onChange={(event) => {
-              setNotesDraft(event.target.value);
-              if (notesSavedNotice) setNotesSavedNotice(false);
-            }}
-            placeholder="Capture day-level context, energy level, or blockers..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-          />
-          {notesError ? (
-            <Banner tone="error" title={notesError.title}>
-              {notesError.message}
-            </Banner>
-          ) : null}
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              variant="secondary"
-              size="sm"
-              disabled={notesMutation.isPending}
-            >
-              {notesMutation.isPending ? "Saving..." : "Save Notes"}
-            </Button>
-          </div>
-        </form>
-      </Card>
+      <DayNotesCard
+        key={today}
+        date={today}
+        initialNotes={dayQuery.data?.notes}
+        isLoaded={Boolean(dayQuery.data && dayQuery.data.date === today)}
+        inputId="today-day-notes"
+      />
 
       {isLoading ? (
         <Card>

@@ -198,10 +198,14 @@ export function DomainCheckInCard({
   const activeTasks = domain.tasks.filter((task) => task.is_active);
   const activeMvdTasks = activeTasks.filter((task) => task.is_mvd);
   const completedActiveCount = activeTasks.filter((task) => task.completed === true).length;
+  const completedRecordedCount = domain.tasks.filter((task) => task.completed === true).length;
   const remainingForWin = Math.max(0, domain.minimum - completedActiveCount);
 
-  const progressText =
-    remainingForWin > 0
+  const progressText = effectiveReadOnly
+    ? domain.tasks.length > 0
+      ? `${completedRecordedCount} / ${domain.tasks.length} recorded tasks completed`
+      : "No recorded tasks"
+    : remainingForWin > 0
       ? `${completedActiveCount} / ${domain.minimum} tasks — ${remainingForWin} more for WIN`
       : `${completedActiveCount} / ${domain.minimum} tasks — Minimum met for WIN`;
 
