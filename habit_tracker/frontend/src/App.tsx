@@ -6,8 +6,9 @@ import { Button } from "./components/ui";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthPage } from "./pages/AuthPage";
+import { DomainDetailPage } from "./pages/DomainDetailPage";
 import { DomainsPage } from "./pages/DomainsPage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { TodayPage } from "./pages/TodayPage";
 
 export function createQueryClient(): QueryClient {
@@ -96,34 +97,10 @@ export function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AuthenticatedLayout />}>
           <Route path="/" element={<TodayPage />} />
-          <Route
-            path="/history"
-            element={
-              <PlaceholderPage
-                title="History"
-                description="Historical day inspection and backfilling will be wired in Ticket 04."
-              />
-            }
-          />
-          <Route
-            path="/history/:date"
-            element={
-              <PlaceholderPage
-                title="History"
-                description="Historical day inspection and backfilling will be wired in Ticket 04."
-              />
-            }
-          />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/history/:date" element={<HistoryPage />} />
           <Route path="/domains" element={<DomainsPage />} />
-          <Route
-            path="/domains/:id"
-            element={
-              <PlaceholderPage
-                title="Domain Analytics"
-                description="Per-domain analytics and result history will be wired in Ticket 04."
-              />
-            }
-          />
+          <Route path="/domains/:id" element={<DomainDetailPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

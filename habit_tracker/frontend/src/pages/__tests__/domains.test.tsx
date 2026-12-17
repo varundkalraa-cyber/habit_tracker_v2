@@ -106,6 +106,28 @@ describe("Manage Domains & Tasks View", () => {
         if (url.endsWith("/auth/me")) {
           return jsonResponse({ user_id: 1, username: "varun" });
         }
+        if (url.includes("/domains/1/analytics")) {
+          return jsonResponse({
+            domain_id: 1,
+            current_streak: 4,
+            misses: 1,
+            misses_in_week: 0,
+            mvd_in_week: 0,
+            weekly_misses: 0,
+            weekly_mvd: 0,
+            window_reset: false,
+            consecutive_mvd_warning: false,
+            remaining_mvd_this_week: 2,
+            graded_today: false,
+            evaluation_cutoff: "2026-03-09",
+          });
+        }
+        if (url.includes("/domains/1/results")) {
+          return jsonResponse([]);
+        }
+        if (url.endsWith("/domains/1")) {
+          return jsonResponse(activeDomains[0]);
+        }
         if (url.includes("/domains?include_archived=true")) {
           return jsonResponse([...activeDomains, archivedDomain]);
         }
@@ -148,7 +170,8 @@ describe("Manage Domains & Tasks View", () => {
     const analyticsLink = within(liveCodingCard!).getByRole("link", { name: /analytics/i });
     expect(analyticsLink).toHaveAttribute("href", "/domains/1");
     await user.click(analyticsLink);
-    expect(await screen.findByRole("heading", { name: "Domain Analytics" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Coding" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Domain Result History" })).toBeInTheDocument();
   });
 
   it("creates a Domain and edits an active Domain including clearing description to null, invalidating domains and dashboard caches", async () => {

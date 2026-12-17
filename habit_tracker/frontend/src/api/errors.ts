@@ -15,6 +15,8 @@ const ERROR_TITLES: Partial<Record<ApiErrorCode, string>> = {
   MVD_REASON_REQUIRED: "MVD Reason required",
   NO_ACTIVE_MVD_TASKS: "No active MVD Tasks",
   FUTURE_DATE_NOT_ALLOWED: "Future date not allowed",
+  INVALID_DATE_RANGE: "Invalid date range",
+  DOMAIN_NOT_FOUND: "Domain not found",
 };
 
 function getErrorTitle(code: string): string | undefined {

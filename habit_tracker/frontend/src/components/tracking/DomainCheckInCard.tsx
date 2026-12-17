@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Flame, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { formatApiErrorBanner } from "../../api/errors";
 import { queryKeys } from "../../api/queryKeys";
 import { gradeDomainDay, upsertDailyLog } from "../../api/tracking";
@@ -239,7 +240,12 @@ export function DomainCheckInCard({
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-            {domain.domain_name}
+            <Link
+              to={`/domains/${domain.domain_id}`}
+              className="hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
+            >
+              {domain.domain_name}
+            </Link>
           </h3>
           <StatusBadge status={currentStatus} />
           {!domain.is_active ? (
