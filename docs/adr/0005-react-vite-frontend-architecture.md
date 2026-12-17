@@ -1,0 +1,14 @@
+# React + Vite + TypeScript SPA, Optimistic DailyLog Drafts, and Client-Date `as_of` Contract
+
+We are building the V1 frontend as a decoupled **React + Vite + TypeScript** SPA in `habit_tracker/frontend/` using **Tailwind CSS**, **`lucide-react`**, **`react-router-dom`**, and **`@tanstack/react-query`**, communicating exclusively with the FastAPI REST API over Bearer JWT authentication.
+
+- **Decoupled SPA & dev/CORS contract**: Vite proxies `/api` to `http://127.0.0.1:8000` during local development (overridable via `VITE_API_BASE_URL`), while FastAPI adds env-configurable `CORS_ORIGINS` + `CORSMiddleware` in `app/config.py` and `app/main.py`. Strict TypeScript (`strict: true`, `tsc --noEmit`) mirrors every backend Pydantic schema (`DomainStatus = "WIN" | "LOSS" | "MVD"`, typed `ApiErrorCode` union for `{"code", "detail"}`).
+- **Stateless JWT persistence**: The 7-day Bearer JWT is stored in `localStorage`, validated on app boot via `GET /auth/me`, and cleared immediately with a redirect to `/login` ("Session expired") on any `401` (`TOKEN_EXPIRED` / `INVALID_TOKEN`). Untrusted HTML rendering (`dangerouslySetInnerHTML`) is forbidden.
+- **Two-step daily check-in UX (matching ADR-0003)**: Toggling a task checkbox immediately fires `PUT /tasks/{task_id}/logs/{date}` with TanStack Query optimistic updates and error rollback so in-progress drafts survive reloads. Per-task `DailyLog.feedback` is editable inline per task row; `Day.notes` saves via `PUT /days/{date}`. Explicit per-domain **Grade / Re-grade** (`PUT /days/{date}/domains/{domain_id}/result`) supports Normal mode and an MVD panel requiring non-empty `mvd_reason` (disabling MVD with an explicit explanation when `remaining_mvd_this_week === 0` or zero active `is_mvd` tasks exist, while still displaying backend `422` errors cleanly). Toggling logs after a domain is already graded displays a stale-grade reminder to re-grade.
+- **Client-date `as_of` & historical visibility**: The SPA defaults Today to the browser's local calendar date and sends `?as_of=YYYY-MM-DD` on `/dashboard` and `/domains/{id}/analytics`. `/history/:date` renders `GET /days/{date}` including archived domains and inactive tasks with recorded activity (badged `Archived` / `Inactive`, read-only for archived domains), and `/domains/:id` renders live analytics + date-ranged `DomainResult` history.
+
+## Considered Options
+
+- **Streamlit (Python)**: Rejected because full-script reruns create friction for rapid multi-checkbox draft toggling, mobile responsiveness, and inline MVD-reason modals.
+- **FastAPI Jinja2 + HTMX**: Rejected because server-rendered HTML couples UI templates into the backend and requires switching stateless Bearer JWT auth to cookies.
+- **HttpOnly cookie auth in V1**: Deferred to keep V1 aligned with the existing stateless Bearer JWT backend (`ADR-0004`); migrating to HttpOnly cookies + CSRF protection remains a clean hardening step if multi-tenant public hosting is added later.

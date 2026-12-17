@@ -8,6 +8,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 BASE_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DATABASE_URL = f"sqlite:///{BASE_DIR / 'habit_tracker.db'}"
 _DEV_DEFAULT_JWT_SECRET = "dev-only-insecure-secret-key-change-in-production-32bytes"
+_DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+)
 
 
 @dataclass(frozen=True)
@@ -17,6 +21,7 @@ class Settings:
     jwt_secret_key: str
     jwt_access_token_expire_days: int
     database_url: str
+    cors_origins: tuple[str, ...] = _DEFAULT_CORS_ORIGINS
 
 
 def load_settings() -> Settings:
@@ -53,12 +58,19 @@ def load_settings() -> Settings:
 
     database_url = os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL
 
+    raw_cors = os.environ.get("CORS_ORIGINS")
+    if raw_cors is None:
+        cors_origins = _DEFAULT_CORS_ORIGINS
+    else:
+        cors_origins = tuple(origin.strip() for origin in raw_cors.split(",") if origin.strip())
+
     return Settings(
         app_env=app_env,
         app_timezone=app_timezone,
         jwt_secret_key=jwt_secret_key,
         jwt_access_token_expire_days=jwt_access_token_expire_days,
         database_url=database_url,
+        cors_origins=cors_origins,
     )
 
 
