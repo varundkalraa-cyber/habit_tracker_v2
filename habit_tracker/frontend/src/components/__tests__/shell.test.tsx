@@ -30,12 +30,19 @@ describe("ThemeProvider, Navigation Shell & UI Primitives", () => {
     document.documentElement.classList.remove("dark");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ user_id: 1, username: "varun" }), {
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/domains")) {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ user_id: 1, username: "varun" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
-        })
-      )
+        });
+      })
     );
   });
 

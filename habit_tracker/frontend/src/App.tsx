@@ -6,6 +6,7 @@ import { Button } from "./components/ui";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthPage } from "./pages/AuthPage";
+import { DomainsPage } from "./pages/DomainsPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 
 export function createQueryClient(): QueryClient {
@@ -120,15 +121,7 @@ export function AppRoutes() {
               />
             }
           />
-          <Route
-            path="/domains"
-            element={
-              <PlaceholderPage
-                title="Manage Domains"
-                description="Domain and Task CRUD management will be wired in Ticket 02."
-              />
-            }
-          />
+          <Route path="/domains" element={<DomainsPage />} />
           <Route
             path="/domains/:id"
             element={
