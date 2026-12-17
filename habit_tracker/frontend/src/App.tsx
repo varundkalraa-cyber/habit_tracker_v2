@@ -66,7 +66,7 @@ function AuthenticatedLayout() {
       headerRight={
         user ? (
           <div className="flex items-center gap-2">
-            <span className="hidden text-xs font-medium text-slate-600 sm:inline dark:text-slate-300">
+            <span className="max-w-[96px] truncate text-xs font-medium text-slate-600 sm:max-w-none dark:text-slate-300">
               {user.username}
             </span>
             <Button

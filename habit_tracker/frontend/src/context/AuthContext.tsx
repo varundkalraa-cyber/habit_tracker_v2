@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { fetchCurrentUser, loginUser, registerUser } from "../api/auth";
-import { configureApiAuth, resetApiAuth } from "../api/client";
+import { ApiError, configureApiAuth, resetApiAuth } from "../api/client";
 import type { UserResponse } from "../api/types";
 
 export const AUTH_TOKEN_STORAGE_KEY = "habit_tracker_access_token";
@@ -58,9 +58,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient]
   );
 
-  const handleUnauthorized = useCallback(() => {
-    clearAuthState(SESSION_EXPIRED_MESSAGE);
-  }, [clearAuthState]);
+  const handleUnauthorized = useCallback(
+    (error: ApiError) => {
+      if (error.code === "TOKEN_EXPIRED" || error.code === "INVALID_TOKEN") {
+        clearAuthState(SESSION_EXPIRED_MESSAGE);
+      }
+    },
+    [clearAuthState]
+  );
 
   useEffect(() => {
     configureApiAuth({
@@ -90,8 +95,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           tokenRef.current = initialToken;
         }
       })
-      .catch(() => {
-        if (!cancelled) {
+      .catch((err: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        // 401 TOKEN_EXPIRED / INVALID_TOKEN is already cleared by handleUnauthorized;
+        // preserve the stored token on transient network or 5xx boot errors.
+        if (err instanceof ApiError && err.status === 401) {
           clearAuthState(SESSION_EXPIRED_MESSAGE);
         }
       })

@@ -110,17 +110,32 @@ describe("JWT Authentication, Session Verification, Login & Register", () => {
     // Client-side validation for short password
     await user.type(screen.getByLabelText("Username"), "varun");
     await user.type(screen.getByLabelText("Password"), "short");
-    await user.click(screen.getByRole("button", { name: "Create Account" }));
+    await user.click(screen.getByRole("button", { name: "Register" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Password must be at least 8 characters.");
     expect(fetchMock).not.toHaveBeenCalled();
+
+    // Backend 422 VALIDATION_ERROR envelope
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          code: "VALIDATION_ERROR",
+          detail: [{ msg: "Username must be at most 60 characters" }],
+        },
+        422
+      )
+    );
+    await user.clear(screen.getByLabelText("Password"));
+    await user.type(screen.getByLabelText("Password"), "longpassword123");
+    await user.click(screen.getByRole("button", { name: "Register" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Username must be at most 60 characters"
+    );
 
     // Backend 409 duplicate username
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ code: "USERNAME_ALREADY_EXISTS", detail: "Username is already taken." }, 409)
     );
-    await user.clear(screen.getByLabelText("Password"));
-    await user.type(screen.getByLabelText("Password"), "longpassword123");
-    await user.click(screen.getByRole("button", { name: "Create Account" }));
+    await user.click(screen.getByRole("button", { name: "Register" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Username is already taken.");
 
     // Successful register -> auto-login -> /auth/me -> Today
@@ -131,7 +146,7 @@ describe("JWT Authentication, Session Verification, Login & Register", () => {
 
     await user.clear(screen.getByLabelText("Username"));
     await user.type(screen.getByLabelText("Username"), "newuser");
-    await user.click(screen.getByRole("button", { name: "Create Account" }));
+    await user.click(screen.getByRole("button", { name: "Register" }));
 
     expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
     expect(screen.getByText("newuser")).toBeInTheDocument();
@@ -198,6 +213,19 @@ describe("JWT Authentication, Session Verification, Login & Register", () => {
 
     expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
     expect(window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("preserves stored token on transient 5xx boot error without showing session-expired banner", async () => {
+    window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "still-valid-jwt");
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ code: "UNKNOWN_ERROR", detail: "Service temporarily unavailable." }, 503)
+    );
+
+    renderApp(["/"]);
+
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)).toBe("still-valid-jwt");
     expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).not.toBeInTheDocument();
   });
 });

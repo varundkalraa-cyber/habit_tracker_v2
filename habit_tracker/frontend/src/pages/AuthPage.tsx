@@ -180,10 +180,10 @@ export function AuthPage() {
             {isSubmitting
               ? mode === "login"
                 ? "Signing in..."
-                : "Creating account..."
+                : "Registering..."
               : mode === "login"
                 ? "Sign In"
-                : "Create Account"}
+                : "Register"}
           </Button>
         </form>
       </Card>
