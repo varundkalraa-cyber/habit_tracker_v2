@@ -10,28 +10,12 @@ import {
   reactivateDomain,
   updateDomain,
 } from "../api/domains";
+import { formatApiErrorBanner } from "../api/errors";
 import { queryKeys } from "../api/queryKeys";
 import type { DomainCreate, DomainResponse, DomainUpdate } from "../api/types";
 import { DomainFormModal } from "../components/domains/DomainFormModal";
 import { DomainTasksPanel } from "../components/domains/DomainTasksPanel";
 import { Badge, Banner, Button, Card } from "../components/ui";
-
-function formatDomainActionError(error: unknown): { title: string; message: string } | null {
-  if (!error) return null;
-  if (error instanceof ApiError) {
-    if (error.code === "DOMAIN_NAME_ALREADY_EXISTS") {
-      return { title: "Duplicate Domain name", message: error.message };
-    }
-    if (error.code === "DOMAIN_ARCHIVED") {
-      return { title: "Domain is archived", message: error.message };
-    }
-    if (error.status === 422) {
-      return { title: "Validation error", message: error.message };
-    }
-    return { title: "Action failed", message: error.message };
-  }
-  return { title: "Action failed", message: "Unable to complete request. Please try again." };
-}
 
 interface DomainCardProps {
   domain: DomainResponse;
@@ -226,10 +210,16 @@ export function DomainsPage() {
   };
 
   const domains = domainsQuery.data ?? [];
-  const activePrimary = domains.filter((d) => d.is_active && d.is_primary);
-  const activeSecondary = domains.filter((d) => d.is_active && !d.is_primary);
-  const archivedDomains = domains.filter((d) => !d.is_active);
-  const actionErrorBanner = formatDomainActionError(pageError);
+  const domainSections = [
+    { label: "Primary Domains", items: domains.filter((d) => d.is_active && d.is_primary) },
+    { label: "Secondary Domains", items: domains.filter((d) => d.is_active && !d.is_primary) },
+    { label: "Archived Domains", items: domains.filter((d) => !d.is_active) },
+  ].filter((section) => section.items.length > 0);
+  const actionErrorBanner = formatApiErrorBanner(
+    pageError,
+    "Unable to complete request. Please try again.",
+    "Action failed"
+  );
   const isActionBusy = archiveMutation.isPending || reactivateMutation.isPending;
 
   return (
@@ -283,13 +273,13 @@ export function DomainsPage() {
         </Card>
       ) : (
         <div className="space-y-6">
-          {activePrimary.length > 0 ? (
-            <section className="space-y-3" aria-label="Primary Domains">
+          {domainSections.map((section) => (
+            <section key={section.label} className="space-y-3" aria-label={section.label}>
               <h2 className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                Primary Domains
+                {section.label}
               </h2>
               <div className="space-y-3">
-                {activePrimary.map((domain) => (
+                {section.items.map((domain) => (
                   <DomainCard
                     key={domain.domain_id}
                     domain={domain}
@@ -301,47 +291,7 @@ export function DomainsPage() {
                 ))}
               </div>
             </section>
-          ) : null}
-
-          {activeSecondary.length > 0 ? (
-            <section className="space-y-3" aria-label="Secondary Domains">
-              <h2 className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                Secondary Domains
-              </h2>
-              <div className="space-y-3">
-                {activeSecondary.map((domain) => (
-                  <DomainCard
-                    key={domain.domain_id}
-                    domain={domain}
-                    isBusy={isActionBusy}
-                    onEdit={openEditModal}
-                    onArchive={handleArchive}
-                    onReactivate={handleReactivate}
-                  />
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {archivedDomains.length > 0 ? (
-            <section className="space-y-3" aria-label="Archived Domains">
-              <h2 className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                Archived Domains
-              </h2>
-              <div className="space-y-3">
-                {archivedDomains.map((domain) => (
-                  <DomainCard
-                    key={domain.domain_id}
-                    domain={domain}
-                    isBusy={isActionBusy}
-                    onEdit={openEditModal}
-                    onArchive={handleArchive}
-                    onReactivate={handleReactivate}
-                  />
-                ))}
-              </div>
-            </section>
-          ) : null}
+          ))}
         </div>
       )}
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError } from "../../api/client";
+import { formatApiErrorBanner } from "../../api/errors";
 import type { TaskCreate, TaskResponse, TaskUpdate } from "../../api/types";
 import { Banner, Button, Modal } from "../ui";
 
@@ -12,20 +12,6 @@ export interface TaskFormModalProps {
   onClose: () => void;
   onSubmitCreate: (payload: TaskCreate) => Promise<void> | void;
   onSubmitEdit: (taskId: number, payload: TaskUpdate) => Promise<void> | void;
-}
-
-function getTaskErrorBanner(error: unknown): { title: string; message: string } | null {
-  if (!error) return null;
-  if (error instanceof ApiError) {
-    if (error.code === "DOMAIN_ARCHIVED") {
-      return { title: "Domain is archived", message: error.message };
-    }
-    if (error.status === 422) {
-      return { title: "Validation error", message: error.message };
-    }
-    return { title: "Request failed", message: error.message };
-  }
-  return { title: "Request failed", message: "Unable to save Task. Please try again." };
 }
 
 export function TaskFormModal({
@@ -57,7 +43,7 @@ export function TaskFormModal({
     }
   }, [open, mode, initialTask]);
 
-  const serverError = getTaskErrorBanner(error);
+  const serverError = formatApiErrorBanner(error, "Unable to save Task. Please try again.");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

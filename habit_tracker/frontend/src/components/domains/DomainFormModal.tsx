@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError } from "../../api/client";
+import { formatApiErrorBanner } from "../../api/errors";
 import type { DomainCreate, DomainResponse, DomainUpdate } from "../../api/types";
 import { Banner, Button, Modal } from "../ui";
 
@@ -12,38 +12,6 @@ export interface DomainFormModalProps {
   onClose: () => void;
   onSubmitCreate: (payload: DomainCreate) => Promise<void> | void;
   onSubmitEdit: (domainId: number, payload: DomainUpdate) => Promise<void> | void;
-}
-
-function getDomainErrorBanner(error: unknown): { title: string; message: string } | null {
-  if (!error) return null;
-  if (error instanceof ApiError) {
-    if (error.code === "DOMAIN_NAME_ALREADY_EXISTS") {
-      return {
-        title: "Duplicate Domain name",
-        message: error.message,
-      };
-    }
-    if (error.code === "DOMAIN_ARCHIVED") {
-      return {
-        title: "Domain is archived",
-        message: error.message,
-      };
-    }
-    if (error.status === 422) {
-      return {
-        title: "Validation error",
-        message: error.message,
-      };
-    }
-    return {
-      title: "Request failed",
-      message: error.message,
-    };
-  }
-  return {
-    title: "Request failed",
-    message: "Unable to save Domain. Please try again.",
-  };
 }
 
 export function DomainFormModal({
@@ -78,7 +46,7 @@ export function DomainFormModal({
     }
   }, [open, mode, initialDomain]);
 
-  const serverError = getDomainErrorBanner(error);
+  const serverError = formatApiErrorBanner(error, "Unable to save Domain. Please try again.");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

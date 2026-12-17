@@ -468,17 +468,22 @@ describe("Manage Domains & Tasks View", () => {
           tasks = [...tasks, created];
           return jsonResponse(created, 201);
         }
-        if (url.endsWith("/tasks/11") && method === "PATCH") {
+        const patchTaskMatch = url.match(/\/tasks\/(\d+)$/);
+        if (patchTaskMatch && method === "PATCH") {
+          const taskId = Number(patchTaskMatch[1]);
+          const existing = tasks.find((t) => t.task_id === taskId);
+          if (!existing) {
+            return jsonResponse({ code: "NOT_FOUND", detail: "Task not found" }, 404);
+          }
           const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
           patchedTaskPayload = body;
           const updated = makeTask({
-            task_id: 11,
-            domain_id: 1,
-            description: (body.description as string) ?? "Write unit tests",
-            is_mvd: "is_mvd" in body ? Boolean(body.is_mvd) : false,
-            is_active: "is_active" in body ? Boolean(body.is_active) : true,
+            ...existing,
+            description: (body.description as string) ?? existing.description,
+            is_mvd: "is_mvd" in body ? Boolean(body.is_mvd) : existing.is_mvd,
+            is_active: "is_active" in body ? Boolean(body.is_active) : existing.is_active,
           });
-          tasks = tasks.map((t) => (t.task_id === 11 ? updated : t));
+          tasks = tasks.map((t) => (t.task_id === taskId ? updated : t));
           return jsonResponse(updated);
         }
         if (url.endsWith("/tasks/10") && method === "DELETE") {
@@ -524,7 +529,7 @@ describe("Manage Domains & Tasks View", () => {
       is_mvd: true,
     });
 
-    // Edit an existing Task (description, is_mvd, is_active)
+    // Edit an existing Task (description, is_mvd)
     const unitTestsRow = within(codingCard!).getByText("Write unit tests").closest("li");
     await user.click(within(unitTestsRow!).getByRole("button", { name: /edit/i }));
     const editTaskDialog = await screen.findByRole("dialog", { name: /edit task/i });
@@ -540,6 +545,23 @@ describe("Manage Domains & Tasks View", () => {
       is_mvd: true,
       is_active: true,
     });
+
+    // Reactivate an inactive Task by toggling is_active in the edit modal
+    const archivedTaskRow = within(codingCard!).getByText("Old archived task").closest("li");
+    await user.click(within(archivedTaskRow!).getByRole("button", { name: /edit/i }));
+    const reactivateTaskDialog = await screen.findByRole("dialog", { name: /edit task/i });
+    const activeCheckbox = within(reactivateTaskDialog).getByLabelText(/active task/i);
+    expect(activeCheckbox).not.toBeChecked();
+    await user.click(activeCheckbox);
+    await user.click(within(reactivateTaskDialog).getByRole("button", { name: /save changes/i }));
+
+    expect(patchedTaskPayload).toEqual({
+      description: "Old archived task",
+      is_mvd: false,
+      is_active: true,
+    });
+    const reactivatedTaskRow = (await within(codingCard!).findByText("Old archived task")).closest("li");
+    expect(within(reactivatedTaskRow!).queryByText("Inactive")).not.toBeInTheDocument();
 
     // Soft-deactivate an active Task (DELETE /tasks/10)
     const liveLeetcodeRow = within(codingCard!).getByText("Solve 1 LeetCode").closest("li");
@@ -569,6 +591,8 @@ describe("Manage Domains & Tasks View", () => {
       makeTask({ task_id: 20, domain_id: 2, description: "Run 5k", is_mvd: true, is_active: true }),
     ];
 
+    let createTaskAttempt = 0;
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -587,9 +611,19 @@ describe("Manage Domains & Tasks View", () => {
           return jsonResponse([]);
         }
         if (url.endsWith("/domains/1/tasks") && method === "POST") {
+          createTaskAttempt += 1;
+          if (createTaskAttempt === 1) {
+            return jsonResponse(
+              { code: "DOMAIN_ARCHIVED", detail: "Cannot add tasks to an archived domain." },
+              409
+            );
+          }
           return jsonResponse(
-            { code: "DOMAIN_ARCHIVED", detail: "Cannot add tasks to an archived domain." },
-            409
+            {
+              code: "VALIDATION_ERROR",
+              detail: [{ msg: "String should have at most 200 characters" }],
+            },
+            422
           );
         }
         if (url.includes("/domains") && method === "GET") {
@@ -616,7 +650,7 @@ describe("Manage Domains & Tasks View", () => {
     expect(within(runRow!).getByRole("button", { name: /edit/i })).toBeDisabled();
     expect(within(runRow!).getByRole("button", { name: /deactivate/i })).toBeDisabled();
 
-    // Verify 409 DOMAIN_ARCHIVED error banner when task creation fails on backend
+    // Verify 409 DOMAIN_ARCHIVED and 422 validation error banners when task creation fails on backend
     const codingCard = screen.getByText("Coding").closest("article");
     await user.click(within(codingCard!).getByRole("button", { name: /tasks/i }));
     await user.click(await within(codingCard!).findByRole("button", { name: /add task/i }));
@@ -625,6 +659,11 @@ describe("Manage Domains & Tasks View", () => {
     await user.click(within(createTaskDialog).getByRole("button", { name: /create task/i }));
     expect(await within(createTaskDialog).findByRole("alert")).toHaveTextContent(
       /cannot add tasks to an archived domain/i
+    );
+
+    await user.click(within(createTaskDialog).getByRole("button", { name: /create task/i }));
+    expect(await within(createTaskDialog).findByRole("alert")).toHaveTextContent(
+      /at most 200 characters/i
     );
   });
 });

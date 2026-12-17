@@ -8,12 +8,6 @@ export function fetchDomains(includeArchived = false): Promise<DomainResponse[]>
   });
 }
 
-export function fetchDomain(domainId: number): Promise<DomainResponse> {
-  return apiRequest<DomainResponse>(`/domains/${domainId}`, {
-    method: "GET",
-  });
-}
-
 export function createDomain(payload: DomainCreate): Promise<DomainResponse> {
   return apiRequest<DomainResponse>("/domains", {
     method: "POST",
