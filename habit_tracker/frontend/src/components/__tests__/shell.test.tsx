@@ -2,19 +2,23 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
+import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { Badge, Banner, Modal, StatusBadge } from "../ui";
 
-function renderApp(initialEntries: string[] = ["/"]) {
+function renderAuthenticatedApp(initialEntries: string[] = ["/"]) {
+  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-shell-token");
   const queryClient = createQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <MemoryRouter initialEntries={initialEntries}>
-          <AppRoutes />
-        </MemoryRouter>
+        <AuthProvider>
+          <MemoryRouter initialEntries={initialEntries}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
@@ -24,12 +28,26 @@ describe("ThemeProvider, Navigation Shell & UI Primitives", () => {
   beforeEach(() => {
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ user_id: 1, username: "varun" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("defaults to dark theme, toggles to light, and persists to localStorage", async () => {
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderAuthenticatedApp(["/"]);
 
+    await screen.findByRole("heading", { name: "Today" });
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(window.localStorage.getItem("habit_tracker_theme")).toBe("dark");
 
@@ -39,21 +57,22 @@ describe("ThemeProvider, Navigation Shell & UI Primitives", () => {
     expect(window.localStorage.getItem("habit_tracker_theme")).toBe("light");
   });
 
-  it("restores persisted light theme on load", () => {
+  it("restores persisted light theme on load", async () => {
     window.localStorage.setItem("habit_tracker_theme", "light");
-    renderApp(["/"]);
+    renderAuthenticatedApp(["/"]);
 
+    await screen.findByRole("heading", { name: "Today" });
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(screen.getByRole("button", { name: /switch to dark mode/i })).toBeInTheDocument();
   });
 
   it("renders desktop and mobile navigation and routes across placeholder screens", async () => {
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderAuthenticatedApp(["/"]);
 
+    await screen.findByRole("heading", { name: "Today" });
     expect(screen.getByRole("navigation", { name: /primary navigation/i })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /mobile navigation/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Today" })).toBeInTheDocument();
 
     const historyLinks = screen.getAllByRole("link", { name: /history/i });
     await user.click(historyLinks[0]);
