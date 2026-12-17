@@ -5,6 +5,17 @@ export interface ApiErrorBanner {
   message: string;
 }
 
+const ERROR_TITLES: Record<string, string> = {
+  DOMAIN_NAME_ALREADY_EXISTS: "Duplicate Domain name",
+  DOMAIN_ARCHIVED: "Domain is archived",
+  TASK_INACTIVE: "Task is inactive",
+  CONCURRENT_MODIFICATION: "Concurrent update conflict",
+  MVD_WEEKLY_LIMIT_EXHAUSTED: "Weekly MVD Limit exhausted",
+  MVD_REASON_REQUIRED: "MVD Reason required",
+  NO_ACTIVE_MVD_TASKS: "No active MVD Tasks",
+  FUTURE_DATE_NOT_ALLOWED: "Future date not allowed",
+};
+
 export function formatApiErrorBanner(
   error: unknown,
   fallbackMessage: string,
@@ -12,15 +23,10 @@ export function formatApiErrorBanner(
 ): ApiErrorBanner | null {
   if (!error) return null;
   if (error instanceof ApiError) {
-    if (error.code === "DOMAIN_NAME_ALREADY_EXISTS") {
+    const mappedTitle = ERROR_TITLES[error.code];
+    if (mappedTitle) {
       return {
-        title: "Duplicate Domain name",
-        message: error.message,
-      };
-    }
-    if (error.code === "DOMAIN_ARCHIVED") {
-      return {
-        title: "Domain is archived",
+        title: mappedTitle,
         message: error.message,
       };
     }

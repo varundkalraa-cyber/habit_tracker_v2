@@ -38,6 +38,32 @@ describe("ThemeProvider, Navigation Shell & UI Primitives", () => {
             headers: { "Content-Type": "application/json" },
           });
         }
+        if (url.includes("/dashboard")) {
+          return new Response(
+            JSON.stringify({
+              as_of: "2026-03-10",
+              primary_domains: [],
+              secondary_domains: [],
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }
+          );
+        }
+        if (url.includes("/days/")) {
+          return new Response(
+            JSON.stringify({
+              date: "2026-03-10",
+              notes: null,
+              domains: [],
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }
+          );
+        }
         return new Response(JSON.stringify({ user_id: 1, username: "varun" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },

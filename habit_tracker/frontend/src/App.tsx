@@ -8,6 +8,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { AuthPage } from "./pages/AuthPage";
 import { DomainsPage } from "./pages/DomainsPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { TodayPage } from "./pages/TodayPage";
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -94,15 +95,7 @@ export function AppRoutes() {
       </Route>
       <Route element={<ProtectedRoute />}>
         <Route element={<AuthenticatedLayout />}>
-          <Route
-            path="/"
-            element={
-              <PlaceholderPage
-                title="Today"
-                description="Unified Today + Dashboard check-in view will be wired in Ticket 03."
-              />
-            }
-          />
+          <Route path="/" element={<TodayPage />} />
           <Route
             path="/history"
             element={

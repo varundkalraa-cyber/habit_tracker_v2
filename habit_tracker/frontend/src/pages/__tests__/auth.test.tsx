@@ -42,6 +42,24 @@ describe("JWT Authentication, Session Verification, Login & Register", () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/dashboard")) {
+        return jsonResponse({
+          as_of: "2026-03-10",
+          primary_domains: [],
+          secondary_domains: [],
+        });
+      }
+      if (url.includes("/days/")) {
+        return jsonResponse({
+          date: "2026-03-10",
+          notes: null,
+          domains: [],
+        });
+      }
+      throw new Error(`Unexpected unmocked fetch: ${url}`);
+    });
     vi.stubGlobal("fetch", fetchMock);
   });
 
