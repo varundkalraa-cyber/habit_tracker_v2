@@ -81,6 +81,18 @@ export function TodayPage() {
   const primaryDomains = dashboardQuery.data?.primary_domains ?? [];
   const secondaryDomains = dashboardQuery.data?.secondary_domains ?? [];
   const hasActiveDomains = primaryDomains.length > 0 || secondaryDomains.length > 0;
+  const domainSections = [
+    {
+      id: "today-primary-domains-heading",
+      label: "Primary Domains",
+      items: primaryDomains,
+    },
+    {
+      id: "today-secondary-domains-heading",
+      label: "Secondary Domains",
+      items: secondaryDomains,
+    },
+  ];
 
   const isLoading = dashboardQuery.isLoading || dayQuery.isLoading;
   const loadError = formatApiErrorBanner(
@@ -187,59 +199,36 @@ export function TodayPage() {
             </Link>
           </div>
         </Card>
-      ) : (
+      ) : !dayQuery.isError && dayQuery.data ? (
         <div className="space-y-6">
-          {primaryDomains.length > 0 ? (
-            <section aria-labelledby="today-primary-domains-heading" className="space-y-3">
-              <h2
-                id="today-primary-domains-heading"
-                className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400"
-              >
-                Primary Domains ({primaryDomains.length})
-              </h2>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {primaryDomains.map((item) => {
-                  const dayDomain =
-                    dayDomainById.get(item.domain_id) ?? buildDayDomainFallback(item);
-                  return (
-                    <DomainCheckInCard
-                      key={item.domain_id}
-                      date={today}
-                      domain={dayDomain}
-                      analytics={item.analytics}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-
-          {secondaryDomains.length > 0 ? (
-            <section aria-labelledby="today-secondary-domains-heading" className="space-y-3">
-              <h2
-                id="today-secondary-domains-heading"
-                className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400"
-              >
-                Secondary Domains ({secondaryDomains.length})
-              </h2>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {secondaryDomains.map((item) => {
-                  const dayDomain =
-                    dayDomainById.get(item.domain_id) ?? buildDayDomainFallback(item);
-                  return (
-                    <DomainCheckInCard
-                      key={item.domain_id}
-                      date={today}
-                      domain={dayDomain}
-                      analytics={item.analytics}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
+          {domainSections.map(({ id, label, items }) =>
+            items.length > 0 ? (
+              <section key={id} aria-labelledby={id} className="space-y-3">
+                <h2
+                  id={id}
+                  className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400"
+                >
+                  {label} ({items.length})
+                </h2>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  {items.map((item) => {
+                    const dayDomain =
+                      dayDomainById.get(item.domain_id) ?? buildDayDomainFallback(item);
+                    return (
+                      <DomainCheckInCard
+                        key={item.domain_id}
+                        date={today}
+                        domain={dayDomain}
+                        analytics={item.analytics}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null
+          )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

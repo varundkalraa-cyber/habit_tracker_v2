@@ -928,4 +928,38 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       expect(req).toEqual({ mvd_status: true, mvd_reason: "Sick day" });
     }
   });
+
+  it("shows the error banner without misleading empty-task Domain cards when /days/<today> fails", async () => {
+    const today = getLocalToday();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === `/api/dashboard?as_of=${today}`) {
+          return jsonResponse({
+            as_of: today,
+            primary_domains: [makeDashboardItem({ domain_id: 1, domain_name: "Coding" })],
+            secondary_domains: [],
+          } satisfies DashboardResponse);
+        }
+        if (url === `/api/days/${today}`) {
+          return jsonResponse(
+            { code: "UNKNOWN_ERROR", detail: "Failed to load day details from server." },
+            500
+          );
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      })
+    );
+
+    renderTodayApp(["/"]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to load day details from server."
+    );
+    expect(screen.queryByRole("heading", { name: "Coding" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/no tasks configured for this domain yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^grade$/i })).not.toBeInTheDocument();
+  });
 });

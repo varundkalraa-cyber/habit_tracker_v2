@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Flame, MessageSquare, ShieldAlert } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Flame, ShieldAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { formatApiErrorBanner } from "../../api/errors";
 import { queryKeys } from "../../api/queryKeys";
 import { gradeDomainDay, upsertDailyLog } from "../../api/tracking";
@@ -15,6 +14,8 @@ import type {
   DomainResultResponse,
 } from "../../api/types";
 import { Badge, Banner, Button, StatusBadge } from "../ui";
+import { MvdGradingPanel } from "./MvdGradingPanel";
+import { TaskCheckInRow } from "./TaskCheckInRow";
 
 export interface DomainCheckInCardProps {
   date: string;
@@ -68,11 +69,7 @@ export function DomainCheckInCard({
   const [logsChangedSinceGrade, setLogsChangedSinceGrade] = useState(false);
 
   const [openFeedbackTaskId, setOpenFeedbackTaskId] = useState<number | null>(null);
-  const [feedbackDraft, setFeedbackDraft] = useState("");
-
   const [isMvdOpen, setIsMvdOpen] = useState(false);
-  const [mvdReasonDraft, setMvdReasonDraft] = useState("");
-  const [mvdValidationError, setMvdValidationError] = useState<string | null>(null);
 
   useEffect(() => {
     setLogError(null);
@@ -80,7 +77,6 @@ export function DomainCheckInCard({
     setLogsChangedSinceGrade(false);
     setOpenFeedbackTaskId(null);
     setIsMvdOpen(false);
-    setMvdValidationError(null);
   }, [date]);
 
   const dailyLogMutation = useMutation<
@@ -135,12 +131,11 @@ export function DomainCheckInCard({
     onSuccess: async () => {
       setLogsChangedSinceGrade(false);
       setIsMvdOpen(false);
-      setMvdValidationError(null);
       setGradeError(null);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(date) }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
         queryClient.invalidateQueries({ queryKey: queryKeys.day(date) }),
-        queryClient.invalidateQueries({ queryKey: ["domain", domain.domain_id] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.domain(domain.domain_id) }),
       ]);
     },
   });
@@ -155,23 +150,16 @@ export function DomainCheckInCard({
     });
   };
 
-  const handleOpenFeedback = (task: DayTaskView) => {
-    if (openFeedbackTaskId === task.task_id) {
-      setOpenFeedbackTaskId(null);
-      return;
-    }
-    setOpenFeedbackTaskId(task.task_id);
-    setFeedbackDraft(task.feedback ?? "");
+  const handleToggleFeedback = (task: DayTaskView) => {
+    setOpenFeedbackTaskId((current) => (current === task.task_id ? null : task.task_id));
   };
 
-  const handleSaveFeedback = (event: FormEvent, task: DayTaskView) => {
-    event.preventDefault();
-    const trimmed = feedbackDraft.trim();
+  const handleSaveFeedback = (task: DayTaskView, feedback: string | null) => {
     dailyLogMutation.mutate(
       {
         taskId: task.task_id,
         completed: Boolean(task.completed),
-        feedback: trimmed.length > 0 ? trimmed : null,
+        feedback,
         isCheckboxToggle: false,
       },
       {
@@ -193,26 +181,16 @@ export function DomainCheckInCard({
   const handleToggleMvdPanel = () => {
     if (isMvdOpen) {
       setIsMvdOpen(false);
-      setMvdValidationError(null);
       return;
     }
-    setMvdReasonDraft(domain.result?.mvd_reason ?? "");
-    setMvdValidationError(null);
     setGradeError(null);
     setIsMvdOpen(true);
   };
 
-  const handleConfirmMvd = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmedReason = mvdReasonDraft.trim();
-    if (!trimmedReason) {
-      setMvdValidationError("MVD Reason is required.");
-      return;
-    }
-    setMvdValidationError(null);
+  const handleConfirmMvd = (mvdReason: string) => {
     gradeMutation.mutate({
       mvd_status: true,
-      mvd_reason: trimmedReason,
+      mvd_reason: mvdReason,
     });
   };
 
@@ -258,32 +236,22 @@ export function DomainCheckInCard({
         effectiveReadOnly ? "opacity-90" : ""
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-              {domain.domain_name}
-            </h3>
-            <StatusBadge status={currentStatus} />
-            {!domain.is_active ? (
-              <>
-                <Badge variant="archived">Archived</Badge>
-                <Badge variant="inactive">Read-only</Badge>
-              </>
-            ) : null}
-          </div>
-          {domain.description ? (
-            <p className="text-sm text-slate-600 dark:text-slate-400">{domain.description}</p>
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+            {domain.domain_name}
+          </h3>
+          <StatusBadge status={currentStatus} />
+          {!domain.is_active ? (
+            <>
+              <Badge variant="archived">Archived</Badge>
+              <Badge variant="inactive">Read-only</Badge>
+            </>
           ) : null}
         </div>
-        <Link
-          to={`/domains/${domain.domain_id}`}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-          aria-label={`View ${domain.domain_name} analytics`}
-        >
-          <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Analytics</span>
-        </Link>
+        {domain.description ? (
+          <p className="text-sm text-slate-600 dark:text-slate-400">{domain.description}</p>
+        ) : null}
       </div>
 
       {analytics ? (
@@ -350,108 +318,20 @@ export function DomainCheckInCard({
           </p>
         ) : (
           <ul className="space-y-1.5">
-            {domain.tasks.map((task) => {
-              const isFeedbackOpen = openFeedbackTaskId === task.task_id;
-              const taskDisabled = effectiveReadOnly || !task.is_active;
-
-              return (
-                <li
-                  key={task.task_id}
-                  className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        id={`task-${domain.domain_id}-${task.task_id}`}
-                        checked={task.completed === true}
-                        disabled={taskDisabled}
-                        onChange={() => handleToggleTask(task)}
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-slate-900"
-                      />
-                      <label
-                        htmlFor={`task-${domain.domain_id}-${task.task_id}`}
-                        className={`text-sm ${
-                          task.completed
-                            ? "text-slate-500 line-through dark:text-slate-400"
-                            : "text-slate-800 dark:text-slate-100"
-                        }`}
-                      >
-                        {task.description}
-                      </label>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {task.is_mvd ? <Badge variant="mvd">MVD</Badge> : null}
-                      {!task.is_active ? <Badge variant="inactive">Inactive</Badge> : null}
-                      {!taskDisabled ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-expanded={isFeedbackOpen}
-                          aria-label={
-                            task.feedback
-                              ? `Edit note for ${task.description}`
-                              : `Add note for ${task.description}`
-                          }
-                          onClick={() => handleOpenFeedback(task)}
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span className="sr-only sm:not-sr-only">Note</span>
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {!isFeedbackOpen && task.feedback ? (
-                    <p className="pl-6 text-xs text-slate-600 dark:text-slate-400">
-                      {task.feedback}
-                    </p>
-                  ) : null}
-
-                  {isFeedbackOpen ? (
-                    <form
-                      onSubmit={(event) => handleSaveFeedback(event, task)}
-                      className="space-y-2 pl-6 pt-1"
-                    >
-                      <label
-                        htmlFor={`task-feedback-${domain.domain_id}-${task.task_id}`}
-                        className="sr-only"
-                      >
-                        Task note
-                      </label>
-                      <input
-                        id={`task-feedback-${domain.domain_id}-${task.task_id}`}
-                        type="text"
-                        maxLength={200}
-                        value={feedbackDraft}
-                        onChange={(event) => setFeedbackDraft(event.target.value)}
-                        placeholder="Optional feedback (max 200 chars)..."
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      />
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setOpenFeedbackTaskId(null)}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          variant="secondary"
-                          size="sm"
-                          disabled={dailyLogMutation.isPending}
-                        >
-                          Save Note
-                        </Button>
-                      </div>
-                    </form>
-                  ) : null}
-                </li>
-              );
-            })}
+            {domain.tasks.map((task) => (
+              <TaskCheckInRow
+                key={task.task_id}
+                domainId={domain.domain_id}
+                task={task}
+                disabled={effectiveReadOnly || !task.is_active}
+                isFeedbackOpen={openFeedbackTaskId === task.task_id}
+                isSaving={dailyLogMutation.isPending}
+                onToggle={handleToggleTask}
+                onToggleFeedback={handleToggleFeedback}
+                onSaveFeedback={handleSaveFeedback}
+                onCancelFeedback={() => setOpenFeedbackTaskId(null)}
+              />
+            ))}
           </ul>
         )}
       </div>
@@ -490,67 +370,14 @@ export function DomainCheckInCard({
           ) : null}
 
           {isMvdOpen ? (
-            <section
-              aria-label="MVD Mode"
-              className="space-y-3 rounded-lg border border-amber-500/35 bg-amber-500/5 p-3 dark:bg-amber-500/10"
-            >
-              {analytics?.consecutive_mvd_warning ? (
-                <Banner tone="warning" title="Consecutive MVD Warning">
-                  Using MVD today will count as a 3rd consecutive MVD and reset your streak.
-                </Banner>
-              ) : null}
-
-              <form onSubmit={handleConfirmMvd} className="space-y-2.5">
-                <div className="space-y-1">
-                  <label
-                    htmlFor={`mvd-reason-${domain.domain_id}`}
-                    className="block text-xs font-medium text-slate-800 dark:text-slate-200"
-                  >
-                    MVD Reason
-                  </label>
-                  <textarea
-                    id={`mvd-reason-${domain.domain_id}`}
-                    rows={2}
-                    maxLength={255}
-                    value={mvdReasonDraft}
-                    onChange={(event) => {
-                      setMvdReasonDraft(event.target.value);
-                      if (mvdValidationError) setMvdValidationError(null);
-                    }}
-                    placeholder="Why are you using Minimum Viable Day mode?"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
-                </div>
-
-                {mvdValidationError ? (
-                  <p role="alert" className="text-xs font-medium text-rose-700 dark:text-rose-300">
-                    {mvdValidationError}
-                  </p>
-                ) : null}
-
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setIsMvdOpen(false);
-                      setMvdValidationError(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={gradeMutation.isPending}
-                  >
-                    Confirm MVD
-                  </Button>
-                </div>
-              </form>
-            </section>
+            <MvdGradingPanel
+              domainId={domain.domain_id}
+              initialReason={domain.result?.mvd_reason ?? ""}
+              consecutiveMvdWarning={Boolean(analytics?.consecutive_mvd_warning)}
+              isPending={gradeMutation.isPending}
+              onConfirm={handleConfirmMvd}
+              onCancel={() => setIsMvdOpen(false)}
+            />
           ) : null}
         </div>
       ) : null}

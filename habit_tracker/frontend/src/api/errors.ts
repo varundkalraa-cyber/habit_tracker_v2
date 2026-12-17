@@ -1,11 +1,12 @@
 import { ApiError } from "./client";
+import type { ApiErrorCode } from "./types";
 
 export interface ApiErrorBanner {
   title: string;
   message: string;
 }
 
-const ERROR_TITLES: Record<string, string> = {
+const ERROR_TITLES: Partial<Record<ApiErrorCode, string>> = {
   DOMAIN_NAME_ALREADY_EXISTS: "Duplicate Domain name",
   DOMAIN_ARCHIVED: "Domain is archived",
   TASK_INACTIVE: "Task is inactive",
@@ -16,6 +17,12 @@ const ERROR_TITLES: Record<string, string> = {
   FUTURE_DATE_NOT_ALLOWED: "Future date not allowed",
 };
 
+function getErrorTitle(code: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(ERROR_TITLES, code)
+    ? ERROR_TITLES[code as ApiErrorCode]
+    : undefined;
+}
+
 export function formatApiErrorBanner(
   error: unknown,
   fallbackMessage: string,
@@ -23,7 +30,7 @@ export function formatApiErrorBanner(
 ): ApiErrorBanner | null {
   if (!error) return null;
   if (error instanceof ApiError) {
-    const mappedTitle = ERROR_TITLES[error.code];
+    const mappedTitle = getErrorTitle(error.code);
     if (mappedTitle) {
       return {
         title: mappedTitle,
