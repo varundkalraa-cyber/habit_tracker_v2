@@ -50,3 +50,15 @@ def test_cors_preflight_allows_configured_origin_and_blocks_disallowed(monkeypat
         },
     )
     assert disallowed.headers.get("access-control-allow-origin") is None
+
+
+def test_cors_header_present_on_actual_request_for_allowed_origin(monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173")
+    client = TestClient(create_app())
+
+    allowed = client.get("/auth/me", headers={"Origin": "http://localhost:5173"})
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    disallowed = client.get("/auth/me", headers={"Origin": "https://evil.example.com"})
+    assert disallowed.headers.get("access-control-allow-origin") is None
+

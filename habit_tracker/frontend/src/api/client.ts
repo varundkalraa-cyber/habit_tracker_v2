@@ -1,4 +1,4 @@
-import type { ApiErrorCode } from "./types";
+import type { ApiErrorCodeValue } from "./types";
 
 const DEFAULT_API_BASE_URL = "/api";
 
@@ -10,10 +10,10 @@ export function getApiBaseUrl(): string {
 
 export class ApiError extends Error {
   readonly status: number;
-  readonly code: ApiErrorCode | string;
+  readonly code: ApiErrorCodeValue;
   readonly rawDetail: unknown;
 
-  constructor(status: number, code: ApiErrorCode | string, message: string, rawDetail?: unknown) {
+  constructor(status: number, code: ApiErrorCodeValue, message: string, rawDetail?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -124,7 +124,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   });
 
   if (!response.ok) {
-    let code: ApiErrorCode | string = "UNKNOWN_ERROR";
+    let code: ApiErrorCodeValue = "UNKNOWN_ERROR";
     let message = response.statusText || `Request failed with status ${response.status}`;
     let rawDetail: unknown = message;
 

@@ -6,7 +6,6 @@ export type ApiErrorCode =
   | "TOKEN_EXPIRED"
   | "DOMAIN_NOT_FOUND"
   | "TASK_NOT_FOUND"
-  | "DAY_NOT_FOUND"
   | "USERNAME_ALREADY_EXISTS"
   | "DOMAIN_NAME_ALREADY_EXISTS"
   | "DOMAIN_ARCHIVED"
@@ -18,11 +17,24 @@ export type ApiErrorCode =
   | "FUTURE_DATE_NOT_ALLOWED"
   | "INVALID_TASK_FOR_DOMAIN"
   | "INVALID_DATE_RANGE"
+  | "INVALID_USERNAME"
+  | "INVALID_PASSWORD"
+  | "INVALID_FEEDBACK"
+  | "INVALID_MVD_REASON"
+  | "INVALID_DOMAIN_NAME"
+  | "INVALID_DOMAIN_DESCRIPTION"
+  | "INVALID_MINIMUM"
+  | "INVALID_IS_PRIMARY"
+  | "INVALID_TASK_DESCRIPTION"
+  | "INVALID_IS_MVD"
+  | "INVALID_IS_ACTIVE"
   | "VALIDATION_ERROR"
   | "UNKNOWN_ERROR";
 
+export type ApiErrorCodeValue = ApiErrorCode | (string & {});
+
 export interface ApiErrorEnvelope {
-  code: ApiErrorCode | string;
+  code: ApiErrorCodeValue;
   detail: string | unknown[];
 }
 
