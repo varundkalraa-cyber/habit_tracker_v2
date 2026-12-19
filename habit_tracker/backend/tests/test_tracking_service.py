@@ -55,6 +55,7 @@ def _create_task(
     *,
     is_mvd: bool = False,
     is_active: bool = True,
+    active_from: date | None = None,
 ) -> Task:
     task = Task(
         user_id=user_id,
@@ -62,6 +63,7 @@ def _create_task(
         description=description,
         is_mvd=is_mvd,
         is_active=is_active,
+        active_from=active_from,
     )
     db_session.add(task)
     db_session.commit()
@@ -903,3 +905,50 @@ def test_grade_domain_day_maps_residual_integrity_error_to_concurrent_modificati
     assert exc_commit.value.code == "CONCURRENT_MODIFICATION"
     assert db_session.scalars(select(DailyLog)).all() == []
     assert db_session.scalars(select(DomainResult)).all() == []
+
+
+def test_grade_domain_day_ignores_later_active_from_tasks_on_past_date(db_session):
+    user = _create_user(db_session)
+    domain = _create_domain(db_session, user.user_id, minimum=2)
+    yesterday = date(2026, 12, 18)
+    today = date(2026, 12, 19)
+
+    # MVD task active from yesterday
+    t_past = _create_task(
+        db_session,
+        user.user_id,
+        domain.domain_id,
+        "Existing MVD task",
+        is_mvd=True,
+        active_from=yesterday,
+    )
+    # New MVD task added today (must NOT skew yesterday's MVD grading!)
+    _create_task(
+        db_session,
+        user.user_id,
+        domain.domain_id,
+        "New MVD task added today",
+        is_mvd=True,
+        active_from=today,
+    )
+
+    # Complete only t_past on yesterday and grade MVD -> should succeed as MVD!
+    upsert_daily_log(
+        db_session,
+        user_id=user.user_id,
+        task_id=t_past.task_id,
+        target_date=yesterday,
+        completed=True,
+        today=today,
+    )
+    result = grade_domain_day(
+        db_session,
+        user_id=user.user_id,
+        domain_id=domain.domain_id,
+        target_date=yesterday,
+        mvd_status=True,
+        mvd_reason="Recovery day",
+        today=today,
+    )
+    assert result.status == "MVD"
+    assert result.mvd_reason == "Recovery day"

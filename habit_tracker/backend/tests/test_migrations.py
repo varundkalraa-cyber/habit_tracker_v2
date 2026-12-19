@@ -238,7 +238,7 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             user_row = conn.execute(text("SELECT user_id, username FROM users")).fetchone()
             row = conn.execute(text("SELECT domain_id, domain_name, is_active FROM domains")).fetchone()
-        assert version == "0003"
+        assert version == "0004"
         assert user_row == (1, "carol")
         assert row == (1, "Reading", 1)
 
@@ -279,6 +279,20 @@ def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
             )
             conn.execute(
                 text(
+                    "CREATE TABLE tasks ("
+                    "  task_id INTEGER NOT NULL PRIMARY KEY, "
+                    "  description VARCHAR(255) NOT NULL, "
+                    "  is_mvd BOOLEAN NOT NULL, "
+                    "  is_active BOOLEAN NOT NULL, "
+                    "  created_at DATETIME NOT NULL, "
+                    "  domain_id INTEGER NOT NULL REFERENCES domains (domain_id), "
+                    "  user_id INTEGER NOT NULL REFERENCES users (user_id), "
+                    "  CONSTRAINT description_not_blank CHECK (length(trim(description)) > 0)"
+                    ")"
+                )
+            )
+            conn.execute(
+                text(
                     "INSERT INTO users (user_id, username, password_hash, created_at) "
                     "VALUES (1, 'alice', 'hash_a', :now), (2, 'bob', 'hash_b', :now)"
                 ),
@@ -308,7 +322,7 @@ def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
                 text("SELECT domain_id, domain_name, is_active, minimum, user_id FROM domains ORDER BY domain_id")
             ).fetchall()
 
-        assert version == "0003"
+        assert version == "0004"
         assert users == [(1, "alice"), (2, "bob")]
         assert domains == [(1, "Coding", 1, 2, 1), (2, "Fitness", 1, 1, 2)]
 
@@ -355,3 +369,72 @@ def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
                 ),
                 {"now": now},
             )
+
+
+def test_migration_0004_task_active_from_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "migration_0004.db"
+    db_url = f"sqlite:///{db_path}"
+    alembic_cfg = _make_alembic_config(db_url)
+    now = "2026-12-19 10:00:00"
+
+    command.upgrade(alembic_cfg, "0003")
+
+    with _sqlite_engine(db_url) as engine:
+        task_cols_v3 = {c["name"] for c in inspect(engine).get_columns("tasks")}
+        assert "active_from" not in task_cols_v3
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (user_id, username, password_hash, created_at) "
+                    "VALUES (1, 'alice', 'hash_a', :now)"
+                ),
+                {"now": now},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO domains (domain_id, domain_name, is_primary, is_active, minimum, created_at, user_id) "
+                    "VALUES (1, 'Coding', 1, 1, 1, :now, 1)"
+                ),
+                {"now": now},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO tasks (task_id, description, is_mvd, is_active, created_at, domain_id, user_id) "
+                    "VALUES (1, 'Existing task', 0, 1, :now, 1, 1)"
+                ),
+                {"now": now},
+            )
+
+    command.upgrade(alembic_cfg, "0004")
+
+    with _sqlite_engine(db_url) as engine:
+        task_cols_v4 = {c["name"]: c for c in inspect(engine).get_columns("tasks")}
+        assert "active_from" in task_cols_v4
+        assert task_cols_v4["active_from"]["nullable"] is True
+        with engine.begin() as conn:
+            existing = conn.execute(
+                text("SELECT task_id, description, active_from FROM tasks WHERE task_id = 1")
+            ).fetchone()
+            assert existing == (1, "Existing task", None)
+            conn.execute(
+                text(
+                    "INSERT INTO tasks (task_id, description, is_mvd, is_active, active_from, created_at, domain_id, user_id) "
+                    "VALUES (2, 'Backfilled task', 1, 1, '2026-12-18', :now, 1, 1)"
+                ),
+                {"now": now},
+            )
+            backfilled = conn.execute(
+                text("SELECT task_id, active_from FROM tasks WHERE task_id = 2")
+            ).fetchone()
+            assert backfilled == (2, "2026-12-18")
+
+    command.downgrade(alembic_cfg, "0003")
+
+    with _sqlite_engine(db_url) as engine:
+        task_cols_after_down = {c["name"] for c in inspect(engine).get_columns("tasks")}
+        assert "active_from" not in task_cols_after_down
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT task_id, description FROM tasks ORDER BY task_id")
+            ).fetchall()
+        assert rows == [(1, "Existing task"), (2, "Backfilled task")]

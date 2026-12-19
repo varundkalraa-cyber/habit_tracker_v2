@@ -15,7 +15,7 @@ A daily habit area (such as Coding or Fitness) that defines a daily **Minimum**,
 _Avoid_: Habit, category, bucket
 
 **Primary Domain**:
-A high-priority **Domain** surfaced first in daily tracking views while following the exact same grading, **MVD**, and **Streak** rules as any other **Domain**.
+A high-priority **Domain** (capped at most 3 active **Primary Domains** per **User**) surfaced first in daily tracking views while following the exact same grading, **MVD**, and **Streak** rules as any other **Domain**.
 
 **Secondary Domain**:
 A lower-priority **Domain** grouped below **Primary Domains** in daily tracking views while sharing identical grading, **MVD**, and **Streak** rules.

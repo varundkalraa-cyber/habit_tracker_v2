@@ -1,9 +1,11 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import select
 
+from app.config import get_today
 from app.models.daily_logs import DailyLog
+from app.models.tasks import Task
 from app.services.auth_service import register_user
 from app.services.domain_service import (
     archive_domain,
@@ -15,6 +17,7 @@ from app.services.domain_service import (
     list_domains,
     list_tasks,
     reactivate_domain,
+    task_effective_date,
     update_domain,
     update_task,
 )
@@ -400,3 +403,127 @@ def test_deactivate_task_preserves_historical_daily_logs(db_session, alice, bob)
     with pytest.raises(NotFoundError) as foreign_exc:
         deactivate_task(db_session, user_id=bob.user_id, task_id=task.task_id)
     assert foreign_exc.value.code == "TASK_NOT_FOUND"
+
+
+def test_primary_domain_limit_enforced_across_create_update_and_reactivate(
+    db_session, alice, bob
+):
+    p1 = create_domain(
+        db_session, user_id=alice.user_id, domain_name="Coding", minimum=1, is_primary=True
+    )
+    p2 = create_domain(
+        db_session, user_id=alice.user_id, domain_name="Fitness", minimum=1, is_primary=True
+    )
+    p3 = create_domain(
+        db_session, user_id=alice.user_id, domain_name="Reading", minimum=1, is_primary=True
+    )
+
+    # 4th active primary fails with 409 PRIMARY_DOMAIN_LIMIT_REACHED
+    with pytest.raises(ConflictError) as create_exc:
+        create_domain(
+            db_session, user_id=alice.user_id, domain_name="Writing", minimum=1, is_primary=True
+        )
+    assert create_exc.value.status_code == 409
+    assert create_exc.value.code == "PRIMARY_DOMAIN_LIMIT_REACHED"
+
+    # Secondary domains remain uncapped
+    s1 = create_domain(
+        db_session, user_id=alice.user_id, domain_name="Music", minimum=1, is_primary=False
+    )
+    s2 = create_domain(
+        db_session, user_id=alice.user_id, domain_name="Cooking", minimum=1, is_primary=False
+    )
+    assert s1.is_primary is False
+    assert s2.is_primary is False
+
+    # Another user has their own independent cap
+    bob_p1 = create_domain(
+        db_session, user_id=bob.user_id, domain_name="Coding", minimum=1, is_primary=True
+    )
+    assert bob_p1.is_primary is True
+
+    # Updating an already-primary domain still succeeds at cap
+    updated_p1 = update_domain(
+        db_session, user_id=alice.user_id, domain_id=p1.domain_id, minimum=2, is_primary=True
+    )
+    assert updated_p1.minimum == 2
+
+    # Promoting Secondary -> Primary fails at 3
+    with pytest.raises(ConflictError) as promote_exc:
+        update_domain(
+            db_session, user_id=alice.user_id, domain_id=s1.domain_id, is_primary=True
+        )
+    assert promote_exc.value.status_code == 409
+    assert promote_exc.value.code == "PRIMARY_DOMAIN_LIMIT_REACHED"
+
+    # Archiving one primary frees a slot
+    archive_domain(db_session, user_id=alice.user_id, domain_id=p3.domain_id)
+    p4 = create_domain(
+        db_session, user_id=alice.user_id, domain_name="Writing", minimum=1, is_primary=True
+    )
+    assert p4.is_primary is True
+
+    # Reactivating the archived primary fails while at 3 active primaries
+    with pytest.raises(ConflictError) as react_exc:
+        reactivate_domain(db_session, user_id=alice.user_id, domain_id=p3.domain_id)
+    assert react_exc.value.status_code == 409
+    assert react_exc.value.code == "PRIMARY_DOMAIN_LIMIT_REACHED"
+
+    # Demoting an active primary frees a slot for reactivating p3
+    update_domain(
+        db_session, user_id=alice.user_id, domain_id=p2.domain_id, is_primary=False
+    )
+    reactivated = reactivate_domain(db_session, user_id=alice.user_id, domain_id=p3.domain_id)
+    assert reactivated.is_active is True
+    assert reactivated.is_primary is True
+
+
+def test_create_task_active_from_defaults_backfill_and_rejects_future(db_session, alice):
+    domain = create_domain(db_session, user_id=alice.user_id, domain_name="Coding", minimum=1)
+    today = get_today()
+    yesterday = today - timedelta(days=1)
+    tomorrow = today + timedelta(days=1)
+
+    default_task = create_task(
+        db_session,
+        user_id=alice.user_id,
+        domain_id=domain.domain_id,
+        description="Default date task",
+    )
+    assert default_task.active_from == today
+    assert task_effective_date(default_task) == today
+
+    past_task = create_task(
+        db_session,
+        user_id=alice.user_id,
+        domain_id=domain.domain_id,
+        description="Past date task",
+        active_from=yesterday,
+    )
+    assert past_task.active_from == yesterday
+    assert task_effective_date(past_task) == yesterday
+
+    # Legacy task with active_from=None falls back to created_at.date()
+    legacy_task = Task(
+        domain_id=domain.domain_id,
+        user_id=alice.user_id,
+        description="Legacy task",
+        is_mvd=False,
+        is_active=True,
+        active_from=None,
+    )
+    db_session.add(legacy_task)
+    db_session.commit()
+    db_session.refresh(legacy_task)
+    assert task_effective_date(legacy_task) == legacy_task.created_at.date()
+
+    with pytest.raises(DomainValidationError) as exc_info:
+        create_task(
+            db_session,
+            user_id=alice.user_id,
+            domain_id=domain.domain_id,
+            description="Future task",
+            active_from=tomorrow,
+        )
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.code == "FUTURE_DATE_NOT_ALLOWED"

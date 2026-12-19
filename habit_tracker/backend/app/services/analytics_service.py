@@ -23,7 +23,7 @@ from app.schemas.analytics_schemas import (
     DomainAnalyticsResponse,
 )
 from app.schemas.tracking_schemas import DomainResultResponse
-from app.services.domain_service import get_domain
+from app.services.domain_service import get_domain, task_effective_date
 from app.services.exceptions import DomainValidationError
 
 
@@ -210,7 +210,10 @@ def get_day_view(
         task_views: list[DayTaskView] = []
         for task in domain_tasks:
             log = logs_by_task_id.get(task.task_id)
-            if not (task.is_active or log is not None):
+            if not (
+                log is not None
+                or (task.is_active and task_effective_date(task) <= target_date)
+            ):
                 continue
             task_views.append(
                 DayTaskView(

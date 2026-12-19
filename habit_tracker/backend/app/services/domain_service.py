@@ -1,9 +1,11 @@
+from datetime import date
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import get_today
 from app.models.domains import Domain
 from app.models.tasks import Task
 from app.services.exceptions import (
@@ -16,6 +18,7 @@ from app.services.exceptions import (
 _MAX_DOMAIN_NAME_LENGTH = 100
 _MAX_DOMAIN_DESCRIPTION_LENGTH = 255
 _MAX_TASK_DESCRIPTION_LENGTH = 255
+_MAX_ACTIVE_PRIMARY_DOMAINS = 3
 _UNSET: Any = object()
 
 
@@ -75,6 +78,27 @@ def _ensure_no_active_domain_name_conflict(
         )
 
 
+def _ensure_primary_domain_limit(
+    session: Session,
+    user_id: int,
+    *,
+    exclude_domain_id: int | None = None,
+) -> None:
+    stmt = select(func.count(Domain.domain_id)).where(
+        Domain.user_id == user_id,
+        Domain.is_active.is_(True),
+        Domain.is_primary.is_(True),
+    )
+    if exclude_domain_id is not None:
+        stmt = stmt.where(Domain.domain_id != exclude_domain_id)
+    active_primary_count = session.scalar(stmt) or 0
+    if active_primary_count >= _MAX_ACTIVE_PRIMARY_DOMAINS:
+        raise ConflictError(
+            "PRIMARY_DOMAIN_LIMIT_REACHED",
+            "You can have at most 3 active Primary Domains. Archive or demote an existing Primary Domain first.",
+        )
+
+
 def create_domain(
     session: Session,
     user_id: int,
@@ -88,6 +112,8 @@ def create_domain(
     validated_description = _validate_domain_description(description)
 
     _ensure_no_active_domain_name_conflict(session, user_id, trimmed_name)
+    if is_primary:
+        _ensure_primary_domain_limit(session, user_id)
 
     domain = Domain(
         user_id=user_id,
@@ -175,6 +201,12 @@ def update_domain(
                 "INVALID_IS_PRIMARY",
                 "is_primary must be a boolean.",
             )
+        if is_primary and not domain.is_primary:
+            _ensure_primary_domain_limit(
+                session,
+                user_id,
+                exclude_domain_id=domain.domain_id,
+            )
         domain.is_primary = is_primary
 
     if minimum is not _UNSET:
@@ -218,6 +250,12 @@ def reactivate_domain(
         trimmed_name,
         exclude_domain_id=domain.domain_id,
     )
+    if domain.is_primary:
+        _ensure_primary_domain_limit(
+            session,
+            user_id,
+            exclude_domain_id=domain.domain_id,
+        )
     domain.domain_name = trimmed_name
     domain.is_active = True
     try:
@@ -248,12 +286,17 @@ def _validate_task_description(description: str | None) -> str:
     return trimmed
 
 
+def task_effective_date(task: Task) -> date:
+    return task.active_from if task.active_from is not None else task.created_at.date()
+
+
 def create_task(
     session: Session,
     user_id: int,
     domain_id: int,
     description: str,
     is_mvd: bool = False,
+    active_from: date | None = None,
 ) -> Task:
     domain = get_domain(session, user_id=user_id, domain_id=domain_id)
     if not domain.is_active:
@@ -264,12 +307,21 @@ def create_task(
 
     trimmed_description = _validate_task_description(description)
 
+    today = get_today()
+    if active_from is not None and active_from > today:
+        raise DomainValidationError(
+            "FUTURE_DATE_NOT_ALLOWED",
+            "Task active_from date cannot be in the future.",
+        )
+    effective_active_from = active_from if active_from is not None else today
+
     task = Task(
         domain_id=domain.domain_id,
         user_id=user_id,
         description=trimmed_description,
         is_mvd=is_mvd,
         is_active=True,
+        active_from=effective_active_from,
     )
     session.add(task)
     session.commit()

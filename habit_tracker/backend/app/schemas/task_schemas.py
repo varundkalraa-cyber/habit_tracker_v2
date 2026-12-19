@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 class TaskCreate(BaseModel):
     description: str
     is_mvd: bool = False
+    active_from: date | None = None
 
     @field_validator("description")
     @classmethod
@@ -41,6 +42,7 @@ class TaskResponse(BaseModel):
     description: str
     is_mvd: bool
     is_active: bool
+    active_from: date | None
     created_at: datetime
     domain_id: int
     user_id: int

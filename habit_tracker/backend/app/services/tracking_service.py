@@ -16,6 +16,7 @@ from app.models.days import Day
 from app.models.domain_results import DomainResult
 from app.models.domains import Domain
 from app.models.tasks import Task
+from app.services.domain_service import task_effective_date
 from app.services.exceptions import (
     AppError,
     ConflictError,
@@ -235,7 +236,7 @@ def grade_domain_day(
                 "Cannot grade an archived domain.",
             )
 
-        active_tasks = list(
+        all_active_tasks = list(
             session.scalars(
                 select(Task).where(
                     Task.domain_id == domain_id,
@@ -244,14 +245,14 @@ def grade_domain_day(
                 )
             ).all()
         )
-        active_task_ids = {t.task_id for t in active_tasks}
+        all_active_task_ids = {t.task_id for t in all_active_tasks}
 
         if tasks is not None:
             seen_task_ids: set[int] = set()
             normalized_items: list[tuple[int, bool, str | None]] = []
             for item in tasks:
                 t_id, completed, feedback = _extract_inline_task(item)
-                if t_id in seen_task_ids or t_id not in active_task_ids:
+                if t_id in seen_task_ids or t_id not in all_active_task_ids:
                     raise DomainValidationError(
                         "INVALID_TASK_FOR_DOMAIN",
                         "Inline tasks must be unique active tasks belonging to this domain.",
@@ -269,6 +270,24 @@ def grade_domain_day(
                     completed=completed,
                     feedback=validated_feedback,
                 )
+
+        if all_active_task_ids:
+            daily_logs = session.scalars(
+                select(DailyLog).where(
+                    DailyLog.user_id == user_id,
+                    DailyLog.date == target_date,
+                    DailyLog.task_id.in_(all_active_task_ids),
+                )
+            ).all()
+            log_map = {log.task_id: bool(log.completed) for log in daily_logs}
+        else:
+            log_map = {}
+
+        active_tasks = [
+            t
+            for t in all_active_tasks
+            if task_effective_date(t) <= target_date or t.task_id in log_map
+        ]
 
         trimmed_reason: str | None = None
         if mvd_status:
@@ -311,18 +330,6 @@ def grade_domain_day(
                     "MVD_WEEKLY_LIMIT_EXHAUSTED",
                     "Weekly MVD limit (2 per Monday-Sunday week) has been exhausted for this domain.",
                 )
-
-        if active_task_ids:
-            daily_logs = session.scalars(
-                select(DailyLog).where(
-                    DailyLog.user_id == user_id,
-                    DailyLog.date == target_date,
-                    DailyLog.task_id.in_(active_task_ids),
-                )
-            ).all()
-            log_map = {log.task_id: bool(log.completed) for log in daily_logs}
-        else:
-            log_map = {}
 
         task_dicts = [{"done": log_map.get(t.task_id, False)} for t in active_tasks]
         mvd_task_dicts = [

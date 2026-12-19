@@ -474,3 +474,60 @@ def test_dashboard_as_of_query_param_and_cross_user_isolation(client, alice, bob
         "notes": None,
         "domains": [],
     }
+
+
+def test_day_view_respects_task_active_from_and_keeps_active_domains_visible(
+    client, alice
+):
+    today = get_today()
+    yesterday = today - timedelta(days=1)
+    two_days_ago = today - timedelta(days=2)
+
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1, "is_primary": True},
+    ).json()
+    domain_id = domain["domain_id"]
+
+    # Task created today (active_from defaults to today)
+    today_task = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={"description": "Today only task"},
+    ).json()
+    assert today_task["active_from"] == today.isoformat()
+
+    # Task created with active_from=yesterday
+    backfilled_task = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=alice["headers"],
+        json={
+            "description": "Yesterday backfilled task",
+            "active_from": yesterday.isoformat(),
+        },
+    ).json()
+    assert backfilled_task["active_from"] == yesterday.isoformat()
+
+    # On two_days_ago: active domain still shown, neither task appears
+    d_two_ago = client.get(
+        f"/days/{two_days_ago.isoformat()}", headers=alice["headers"]
+    )
+    assert d_two_ago.status_code == 200
+    assert [d["domain_name"] for d in d_two_ago.json()["domains"]] == ["Coding"]
+    assert d_two_ago.json()["domains"][0]["tasks"] == []
+
+    # On yesterday: only backfilled_task appears, today_task does NOT
+    d_yest = client.get(f"/days/{yesterday.isoformat()}", headers=alice["headers"])
+    assert d_yest.status_code == 200
+    assert [t["task_id"] for t in d_yest.json()["domains"][0]["tasks"]] == [
+        backfilled_task["task_id"]
+    ]
+
+    # On today: both tasks appear
+    d_today = client.get(f"/days/{today.isoformat()}", headers=alice["headers"])
+    assert d_today.status_code == 200
+    assert [t["task_id"] for t in d_today.json()["domains"][0]["tasks"]] == [
+        today_task["task_id"],
+        backfilled_task["task_id"],
+    ]

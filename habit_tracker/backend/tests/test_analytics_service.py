@@ -60,6 +60,7 @@ def _create_task(
     *,
     is_mvd: bool = False,
     is_active: bool = True,
+    active_from: date | None = None,
 ) -> Task:
     task = Task(
         user_id=user_id,
@@ -67,6 +68,7 @@ def _create_task(
         description=description,
         is_mvd=is_mvd,
         is_active=is_active,
+        active_from=active_from,
     )
     db_session.add(task)
     db_session.commit()
@@ -459,7 +461,12 @@ def test_get_day_view_historical_visibility_ordering_and_tenant_isolation(db_ses
         description="Read books",
     )
     sec_task = _create_task(
-        db_session, alice.user_id, secondary.domain_id, "Read 20 pages", is_mvd=True
+        db_session,
+        alice.user_id,
+        secondary.domain_id,
+        "Read 20 pages",
+        is_mvd=True,
+        active_from=past_recorded,
     )
 
     # Primary active domain created second (higher domain_id, should appear BEFORE secondary)
@@ -472,10 +479,20 @@ def test_get_day_view_historical_visibility_ordering_and_tenant_isolation(db_ses
         description="Daily coding",
     )
     prim_active_task = _create_task(
-        db_session, alice.user_id, primary.domain_id, "Active task", is_mvd=True
+        db_session,
+        alice.user_id,
+        primary.domain_id,
+        "Active task",
+        is_mvd=True,
+        active_from=past_recorded,
     )
     prim_later_deactivated = _create_task(
-        db_session, alice.user_id, primary.domain_id, "Retired task", is_mvd=False
+        db_session,
+        alice.user_id,
+        primary.domain_id,
+        "Retired task",
+        is_mvd=False,
+        active_from=past_recorded,
     )
 
     # Domain that gets graded LOSS with 0 DailyLogs on past_recorded, then archived
@@ -491,6 +508,7 @@ def test_get_day_view_historical_visibility_ordering_and_tenant_isolation(db_ses
         alice.user_id,
         archived_with_result.domain_id,
         "Workout",
+        active_from=past_recorded,
     )
     fitness_inactive_unlogged_task = _create_task(
         db_session,
@@ -498,6 +516,7 @@ def test_get_day_view_historical_visibility_ordering_and_tenant_isolation(db_ses
         archived_with_result.domain_id,
         "Old stretch",
         is_active=False,
+        active_from=past_recorded,
     )
 
     # Domain with only a draft DailyLog on past_recorded (ungraded), then archived
@@ -513,6 +532,7 @@ def test_get_day_view_historical_visibility_ordering_and_tenant_isolation(db_ses
         alice.user_id,
         archived_with_draft.domain_id,
         "Write entry",
+        active_from=past_recorded,
     )
 
     # Bob's domain/notes on the same date (must never leak into Alice's day view)

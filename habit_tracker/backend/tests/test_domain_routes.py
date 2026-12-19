@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
 
+from app.config import get_today
 from app.dependencies import get_db
 from app.main import create_app
 from app.models.daily_logs import DailyLog
@@ -446,3 +447,77 @@ def test_cross_user_tenant_isolation_returns_404(client, alice, bob):
         resp = client.request(method, path, headers=bob["headers"], json=payload)
         assert resp.status_code == 404, f"Expected 404 for {method} {path}, got {resp.status_code}"
         assert resp.json()["code"] == "TASK_NOT_FOUND"
+
+
+def test_primary_domain_limit_routes_return_409_and_allow_uncapped_secondary(client, alice):
+    for name in ("Primary 1", "Primary 2", "Primary 3"):
+        resp = client.post(
+            "/domains",
+            headers=alice["headers"],
+            json={"domain_name": name, "minimum": 1, "is_primary": True},
+        )
+        assert resp.status_code == 201
+
+    # 4th primary -> 409 PRIMARY_DOMAIN_LIMIT_REACHED
+    fourth = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Primary 4", "minimum": 1, "is_primary": True},
+    )
+    assert fourth.status_code == 409
+    assert fourth.json()["code"] == "PRIMARY_DOMAIN_LIMIT_REACHED"
+
+    # Secondary domains remain uncapped
+    secondary = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Secondary 1", "minimum": 1, "is_primary": False},
+    )
+    assert secondary.status_code == 201
+    secondary_id = secondary.json()["domain_id"]
+
+    # Promoting Secondary -> Primary fails at 3
+    promote = client.patch(
+        f"/domains/{secondary_id}",
+        headers=alice["headers"],
+        json={"is_primary": True},
+    )
+    assert promote.status_code == 409
+    assert promote.json()["code"] == "PRIMARY_DOMAIN_LIMIT_REACHED"
+
+    # Archive one primary -> allows creating a new primary
+    domains = client.get("/domains", headers=alice["headers"]).json()
+    first_primary = next(d for d in domains if d["domain_name"] == "Primary 1")
+    assert client.delete(f"/domains/{first_primary['domain_id']}", headers=alice["headers"]).status_code == 200
+
+    replacement = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Primary 4", "minimum": 1, "is_primary": True},
+    )
+    assert replacement.status_code == 201
+
+    # Reactivating archived primary fails at 3
+    reactivate = client.post(
+        f"/domains/{first_primary['domain_id']}/reactivate",
+        headers=alice["headers"],
+    )
+    assert reactivate.status_code == 409
+    assert reactivate.json()["code"] == "PRIMARY_DOMAIN_LIMIT_REACHED"
+
+
+def test_create_task_route_rejects_future_active_from(client, alice):
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+    tomorrow = (get_today() + timedelta(days=1)).isoformat()
+
+    resp = client.post(
+        f"/domains/{domain['domain_id']}/tasks",
+        headers=alice["headers"],
+        json={"description": "Tomorrow task", "active_from": tomorrow},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"

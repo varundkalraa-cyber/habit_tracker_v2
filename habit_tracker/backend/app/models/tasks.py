@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, CheckConstraint
+from sqlalchemy import String, Boolean, Date, DateTime, ForeignKey, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -29,6 +29,11 @@ class Task(Base):
         Boolean,
         default=True,
         nullable=False
+    )
+
+    active_from: Mapped[date | None] = mapped_column(
+        Date,
+        nullable=True
     )
 
     created_at: Mapped[datetime] = mapped_column(
