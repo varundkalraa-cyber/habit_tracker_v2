@@ -106,7 +106,7 @@ function DomainCard({ domain, isBusy, onEdit, onArchive, onReactivate }: DomainC
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-            Analytics
+            Analytics &amp; History
           </Link>
         </div>
       </div>
@@ -210,6 +210,7 @@ export function DomainsPage() {
   };
 
   const domains = domainsQuery.data ?? [];
+  const activePrimaryCount = domains.filter((d) => d.is_active && d.is_primary).length;
   const domainSections = [
     { label: "Primary Domains", items: domains.filter((d) => d.is_active && d.is_primary) },
     { label: "Secondary Domains", items: domains.filter((d) => d.is_active && !d.is_primary) },
@@ -226,9 +227,14 @@ export function DomainsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Manage Domains
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Manage Domains
+            </h1>
+            <Badge variant={activePrimaryCount >= 3 ? "warning" : "primary"}>
+              {activePrimaryCount} / 3 Primary
+            </Badge>
+          </div>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Configure your Primary and Secondary Domains, daily minimums, and Tasks.
           </p>
@@ -299,6 +305,10 @@ export function DomainsPage() {
         open={modalState.open}
         mode={modalState.open ? modalState.mode : "create"}
         initialDomain={modalState.open && modalState.mode === "edit" ? modalState.domain : null}
+        activePrimaryCount={activePrimaryCount}
+        isEditingPrimary={
+          modalState.open && modalState.mode === "edit" ? modalState.domain.is_primary : false
+        }
         isSubmitting={createMutation.isPending || updateMutation.isPending}
         error={
           modalState.open && modalState.mode === "edit"

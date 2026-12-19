@@ -7,6 +7,8 @@ export interface DomainFormModalProps {
   open: boolean;
   mode: "create" | "edit";
   initialDomain?: DomainResponse | null;
+  activePrimaryCount?: number;
+  isEditingPrimary?: boolean;
   isSubmitting: boolean;
   error: unknown;
   onClose: () => void;
@@ -18,6 +20,8 @@ export function DomainFormModal({
   open,
   mode,
   initialDomain,
+  activePrimaryCount = 0,
+  isEditingPrimary,
   isSubmitting,
   error,
   onClose,
@@ -45,6 +49,9 @@ export function DomainFormModal({
       setIsPrimary(false);
     }
   }, [open, mode, initialDomain]);
+
+  const isAlreadyPrimary = isEditingPrimary ?? (mode === "edit" && Boolean(initialDomain?.is_primary));
+  const isPrimaryLimitReached = activePrimaryCount >= 3 && !isAlreadyPrimary;
 
   const serverError = formatApiErrorBanner(error, "Unable to save Domain. Please try again.");
 
@@ -156,15 +163,29 @@ export function DomainFormModal({
           />
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-          <input
-            type="checkbox"
-            checked={isPrimary}
-            onChange={(event) => setIsPrimary(event.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-          />
-          Primary Domain
-        </label>
+        <div className="space-y-1.5">
+          <label
+            className={`flex items-center gap-2 text-sm font-medium ${
+              isPrimaryLimitReached
+                ? "cursor-not-allowed text-slate-400 dark:text-slate-500"
+                : "cursor-pointer text-slate-700 dark:text-slate-200"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={isPrimary}
+              disabled={isPrimaryLimitReached}
+              onChange={(event) => setIsPrimary(event.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            Primary Domain
+          </label>
+          {isPrimaryLimitReached ? (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              Maximum of 3 active Primary Domains reached — archive or demote one first.
+            </p>
+          ) : null}
+        </div>
 
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>

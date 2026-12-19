@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
+import { ONBOARDING_SEEN_STORAGE_KEY } from "../../components/onboarding/OnboardingModal";
 import type {
   DailyLogResponse,
   DayDetailResponse,
@@ -23,6 +24,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function renderHistoryApp(initialEntries: string[] = ["/history"]) {
   window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-history-token");
+  window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>
@@ -365,5 +367,99 @@ describe("History View", () => {
     expect(
       within(spanishCard).queryByRole("button", { name: /note/i })
     ).not.toBeInTheDocument();
+    expect(
+      within(spanishCard).queryByRole("button", { name: /add task/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("supports quick + Add Task on a past History day, sending active_from set to the selected past date", async () => {
+    const user = userEvent.setup();
+    const pastDate = shiftLocalDate(getLocalToday(), -4);
+    let createdPayload: Record<string, unknown> | null = null;
+    let tasks = [
+      {
+        task_id: 10,
+        description: "Ship PR",
+        is_mvd: true,
+        is_active: true,
+        completed: false,
+        feedback: null,
+      },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/auth/me")) {
+          return jsonResponse({ user_id: 1, username: "varun" });
+        }
+        if (url.endsWith(`/days/${pastDate}`) && method === "GET") {
+          return jsonResponse({
+            date: pastDate,
+            notes: null,
+            domains: [
+              {
+                domain_id: 1,
+                domain_name: "Coding",
+                description: "Daily engineering",
+                is_primary: true,
+                minimum: 1,
+                is_active: true,
+                result: null,
+                tasks,
+              },
+            ],
+          } satisfies DayDetailResponse);
+        }
+        if (url.endsWith("/domains/1/tasks") && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          createdPayload = body;
+          tasks = [
+            ...tasks,
+            {
+              task_id: 11,
+              description: String(body.description),
+              is_mvd: Boolean(body.is_mvd),
+              is_active: true,
+              completed: null,
+              feedback: null,
+            },
+          ];
+          return jsonResponse(
+            {
+              task_id: 11,
+              description: String(body.description),
+              is_mvd: Boolean(body.is_mvd),
+              is_active: true,
+              active_from: String(body.active_from),
+              created_at: `${pastDate}T08:00:00Z`,
+              domain_id: 1,
+              user_id: 1,
+            },
+            201
+          );
+        }
+        return jsonResponse({ detail: "Not found" }, 404);
+      })
+    );
+
+    renderHistoryApp([`/history/${pastDate}`]);
+
+    const codingCard = (await screen.findByRole("heading", { name: "Coding" })).closest("article")!;
+    await user.click(within(codingCard).getByRole("button", { name: /add task/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: /new task/i });
+    await user.type(within(dialog).getByLabelText(/task description/i), "Backfilled code review");
+    await user.click(within(dialog).getByLabelText(/mvd task/i));
+    await user.click(within(dialog).getByRole("button", { name: /create task/i }));
+
+    expect(await within(codingCard).findByText("Backfilled code review")).toBeInTheDocument();
+    expect(createdPayload).toEqual({
+      description: "Backfilled code review",
+      is_mvd: true,
+      active_from: pastDate,
+    });
   });
 });

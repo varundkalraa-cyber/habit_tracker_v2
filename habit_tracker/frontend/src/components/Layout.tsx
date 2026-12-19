@@ -1,4 +1,4 @@
-import { CalendarDays, CheckSquare, Layers, Moon, Sun } from "lucide-react";
+import { CalendarDays, CheckSquare, HelpCircle, Layers, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
@@ -12,9 +12,10 @@ const NAV_ITEMS = [
 
 export interface LayoutProps {
   headerRight?: ReactNode;
+  onOpenGuide?: () => void;
 }
 
-export function Layout({ headerRight }: LayoutProps) {
+export function Layout({ headerRight, onOpenGuide }: LayoutProps) {
   const { theme, toggleTheme } = useTheme();
 
   return (
@@ -52,6 +53,17 @@ export function Layout({ headerRight }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenGuide ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onOpenGuide}
+                aria-label="Open guide"
+              >
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Guide</span>
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"

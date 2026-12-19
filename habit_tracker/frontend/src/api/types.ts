@@ -8,6 +8,7 @@ export type ApiErrorCode =
   | "TASK_NOT_FOUND"
   | "USERNAME_ALREADY_EXISTS"
   | "DOMAIN_NAME_ALREADY_EXISTS"
+  | "PRIMARY_DOMAIN_LIMIT_REACHED"
   | "DOMAIN_ARCHIVED"
   | "TASK_INACTIVE"
   | "CONCURRENT_MODIFICATION"
@@ -81,6 +82,7 @@ export interface DomainResponse {
 export interface TaskCreate {
   description: string;
   is_mvd?: boolean;
+  active_from?: string | null;
 }
 
 export interface TaskUpdate {
@@ -94,6 +96,7 @@ export interface TaskResponse {
   description: string;
   is_mvd: boolean;
   is_active: boolean;
+  active_from?: string | null;
   created_at: string;
   domain_id: number;
   user_id: number;

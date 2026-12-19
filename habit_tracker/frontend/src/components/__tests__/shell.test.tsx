@@ -4,12 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
+import { ONBOARDING_SEEN_STORAGE_KEY } from "../onboarding/OnboardingModal";
 import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { Badge, Banner, Modal, StatusBadge } from "../ui";
 
 function renderAuthenticatedApp(initialEntries: string[] = ["/"]) {
   window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-shell-token");
+  window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>

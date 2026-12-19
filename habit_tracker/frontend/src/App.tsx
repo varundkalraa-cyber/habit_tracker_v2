@@ -1,7 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
+import { useState } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import { Layout } from "./components/Layout";
+import {
+  ONBOARDING_SEEN_STORAGE_KEY,
+  OnboardingModal,
+} from "./components/onboarding/OnboardingModal";
 import { Button } from "./components/ui";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -58,6 +63,22 @@ function PublicOnlyRoute() {
 function AuthenticatedLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [isGuideOpen, setIsGuideOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_SEEN_STORAGE_KEY) !== "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const handleCloseGuide = () => {
+    setIsGuideOpen(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
+    } catch {
+      // Ignore storage failures
+    }
+  };
 
   const handleSignOut = () => {
     logout();
@@ -65,26 +86,30 @@ function AuthenticatedLayout() {
   };
 
   return (
-    <Layout
-      headerRight={
-        user ? (
-          <div className="flex items-center gap-2">
-            <span className="max-w-[96px] truncate text-xs font-medium text-slate-600 sm:max-w-none dark:text-slate-300">
-              {user.username}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleSignOut}
-              aria-label="Sign out"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </Button>
-          </div>
-        ) : null
-      }
-    />
+    <>
+      <Layout
+        onOpenGuide={() => setIsGuideOpen(true)}
+        headerRight={
+          user ? (
+            <div className="flex items-center gap-2">
+              <span className="max-w-[96px] truncate text-xs font-medium text-slate-600 sm:max-w-none dark:text-slate-300">
+                {user.username}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleSignOut}
+                aria-label="Sign out"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </Button>
+            </div>
+          ) : null
+        }
+      />
+      <OnboardingModal open={isGuideOpen} onClose={handleCloseGuide} />
+    </>
   );
 }
 

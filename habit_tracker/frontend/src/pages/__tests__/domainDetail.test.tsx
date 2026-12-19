@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
+import { ONBOARDING_SEEN_STORAGE_KEY } from "../../components/onboarding/OnboardingModal";
 import type {
   DomainAnalyticsResponse,
   DomainResponse,
@@ -54,6 +55,7 @@ function makeAnalytics(overrides: Partial<DomainAnalyticsResponse> = {}): Domain
 
 function renderDomainDetailApp(initialPath = "/domains/1") {
   window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-detail-token");
+  window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>

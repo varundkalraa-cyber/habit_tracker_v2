@@ -4,6 +4,8 @@ import { Banner, Button } from "../ui";
 export interface MvdGradingPanelProps {
   domainId: number;
   initialReason: string;
+  completedMvdCount: number;
+  totalMvdCount: number;
   consecutiveMvdWarning: boolean;
   isPending: boolean;
   onConfirm: (mvdReason: string) => void;
@@ -13,6 +15,8 @@ export interface MvdGradingPanelProps {
 export function MvdGradingPanel({
   domainId,
   initialReason,
+  completedMvdCount,
+  totalMvdCount,
   consecutiveMvdWarning,
   isPending,
   onConfirm,
@@ -20,6 +24,7 @@ export function MvdGradingPanel({
 }: MvdGradingPanelProps) {
   const [mvdReasonDraft, setMvdReasonDraft] = useState(initialReason);
   const [mvdValidationError, setMvdValidationError] = useState<string | null>(null);
+  const allMvdTasksCompleted = totalMvdCount > 0 && completedMvdCount >= totalMvdCount;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -37,6 +42,17 @@ export function MvdGradingPanel({
       aria-label="MVD Mode"
       className="space-y-3 rounded-lg border border-amber-500/35 bg-amber-500/5 p-3 dark:bg-amber-500/10"
     >
+      {allMvdTasksCompleted ? (
+        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+          {completedMvdCount} / {totalMvdCount} MVD tasks checked — ready for MVD
+        </div>
+      ) : (
+        <Banner tone="warning" title="Incomplete MVD Tasks">
+          {completedMvdCount} / {totalMvdCount} MVD tasks checked — submitting MVD now will grade
+          this day as LOSS and clear your reason. Check all MVD tasks first to record MVD.
+        </Banner>
+      )}
+
       {consecutiveMvdWarning ? (
         <Banner tone="warning" title="Consecutive MVD Warning">
           Using MVD today will count as a 3rd consecutive MVD and reset your streak.

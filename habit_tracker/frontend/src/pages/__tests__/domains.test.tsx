@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
 import type { DomainResponse, TaskResponse } from "../../api/types";
+import { ONBOARDING_SEEN_STORAGE_KEY } from "../../components/onboarding/OnboardingModal";
 import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
 import { ThemeProvider } from "../../context/ThemeContext";
 
@@ -44,6 +45,7 @@ function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
 
 function renderDomainsApp(initialEntries: string[] = ["/domains"]) {
   window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-domains-token");
+  window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
   const utils = render(
     <QueryClientProvider client={queryClient}>
@@ -688,6 +690,85 @@ describe("Manage Domains & Tasks View", () => {
     expect(await within(createTaskDialog).findByRole("alert")).toHaveTextContent(
       /at most 200 characters/i
     );
+  });
+
+  it("displays X / 3 Primary count, disables Primary checkbox at 3 active Primary Domains for create/secondary edit, allows editing existing Primary, and surfaces 409 PRIMARY_DOMAIN_LIMIT_REACHED on reactivate", async () => {
+    const user = userEvent.setup();
+    const domains: DomainResponse[] = [
+      makeDomain({ domain_id: 1, domain_name: "Coding", is_primary: true, is_active: true }),
+      makeDomain({ domain_id: 2, domain_name: "Fitness", is_primary: true, is_active: true }),
+      makeDomain({ domain_id: 3, domain_name: "Writing", is_primary: true, is_active: true }),
+      makeDomain({ domain_id: 4, domain_name: "Reading", is_primary: false, is_active: true }),
+      makeDomain({ domain_id: 5, domain_name: "Old Primary", is_primary: true, is_active: false }),
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/auth/me")) {
+          return jsonResponse({ user_id: 1, username: "varun" });
+        }
+        if (url.includes("/domains?include_archived=true") && method === "GET") {
+          return jsonResponse(domains);
+        }
+        if (url.includes("/domains") && method === "GET") {
+          return jsonResponse(domains.filter((d) => d.is_active));
+        }
+        if (url.endsWith("/domains/5/reactivate") && method === "POST") {
+          return jsonResponse(
+            {
+              code: "PRIMARY_DOMAIN_LIMIT_REACHED",
+              detail: "You can have at most 3 active Primary Domains.",
+            },
+            409
+          );
+        }
+        return jsonResponse({ code: "NOT_FOUND", detail: "Not found" }, 404);
+      })
+    );
+
+    renderDomainsApp();
+
+    expect(await screen.findByText("3 / 3 Primary")).toBeInTheDocument();
+
+    // Creating a new Domain at 3/3 Primary disables Primary checkbox and shows hint
+    await user.click(screen.getByRole("button", { name: /new domain/i }));
+    const createDialog = await screen.findByRole("dialog", { name: /new domain/i });
+    expect(within(createDialog).getByLabelText(/primary domain/i)).toBeDisabled();
+    expect(
+      within(createDialog).getByText(
+        /maximum of 3 active primary domains reached — archive or demote one first\./i
+      )
+    ).toBeInTheDocument();
+    await user.click(within(createDialog).getByRole("button", { name: /cancel/i }));
+
+    // Editing a Secondary Domain at 3/3 Primary also disables Primary checkbox
+    const readingCard = screen.getByText("Reading").closest("article")!;
+    await user.click(within(readingCard).getByRole("button", { name: /edit/i }));
+    const editSecondaryDialog = await screen.findByRole("dialog", { name: /edit domain/i });
+    expect(within(editSecondaryDialog).getByLabelText(/primary domain/i)).toBeDisabled();
+    await user.click(within(editSecondaryDialog).getByRole("button", { name: /cancel/i }));
+
+    // Editing an existing Primary Domain keeps checkbox enabled so user can demote it
+    const codingCard = screen.getByText("Coding").closest("article")!;
+    await user.click(within(codingCard).getByRole("button", { name: /edit/i }));
+    const editPrimaryDialog = await screen.findByRole("dialog", { name: /edit domain/i });
+    const primaryCheckbox = within(editPrimaryDialog).getByLabelText(/primary domain/i);
+    expect(primaryCheckbox).toBeEnabled();
+    expect(primaryCheckbox).toBeChecked();
+    await user.click(within(editPrimaryDialog).getByRole("button", { name: /cancel/i }));
+
+    // Reactivating an archived Primary Domain surfaces 409 PRIMARY_DOMAIN_LIMIT_REACHED banner
+    await user.click(screen.getByLabelText(/include archived/i));
+    const archivedSection = await screen.findByRole("region", { name: /archived domains/i });
+    const oldPrimaryCard = within(archivedSection).getByText("Old Primary").closest("article")!;
+    await user.click(within(oldPrimaryCard).getByRole("button", { name: /reactivate/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/primary domain limit reached/i);
+    expect(alert).toHaveTextContent(/at most 3 active primary domains/i);
   });
 });
 

@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
 import { apiRequest } from "../../api/client";
+import { ONBOARDING_SEEN_STORAGE_KEY } from "../../components/onboarding/OnboardingModal";
 import {
   AUTH_TOKEN_STORAGE_KEY,
   AuthProvider,
@@ -42,6 +43,7 @@ describe("JWT Authentication, Session Verification, Login & Register", () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/dashboard")) {

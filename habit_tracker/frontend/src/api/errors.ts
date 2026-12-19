@@ -8,6 +8,7 @@ export interface ApiErrorBanner {
 
 const ERROR_TITLES: Partial<Record<ApiErrorCode, string>> = {
   DOMAIN_NAME_ALREADY_EXISTS: "Duplicate Domain name",
+  PRIMARY_DOMAIN_LIMIT_REACHED: "Primary Domain limit reached",
   DOMAIN_ARCHIVED: "Domain is archived",
   TASK_INACTIVE: "Task is inactive",
   CONCURRENT_MODIFICATION: "Concurrent update conflict",

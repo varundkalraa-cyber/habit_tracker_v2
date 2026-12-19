@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Flame, ShieldAlert } from "lucide-react";
+import { Flame, Plus, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatApiErrorBanner } from "../../api/errors";
 import { queryKeys } from "../../api/queryKeys";
+import { createTask } from "../../api/tasks";
 import { gradeDomainDay, upsertDailyLog } from "../../api/tracking";
 import type {
   DailyLogResponse,
@@ -13,7 +14,9 @@ import type {
   DomainAnalyticsResponse,
   DomainGradeRequest,
   DomainResultResponse,
+  TaskCreate,
 } from "../../api/types";
+import { TaskFormModal } from "../domains/TaskFormModal";
 import { Badge, Banner, Button, StatusBadge } from "../ui";
 import { MvdGradingPanel } from "./MvdGradingPanel";
 import { TaskCheckInRow } from "./TaskCheckInRow";
@@ -68,16 +71,20 @@ export function DomainCheckInCard({
   const [logError, setLogError] = useState<unknown>(null);
   const [gradeError, setGradeError] = useState<unknown>(null);
   const [logsChangedSinceGrade, setLogsChangedSinceGrade] = useState(false);
+  const [mvdEvaluatedToLoss, setMvdEvaluatedToLoss] = useState(false);
 
   const [openFeedbackTaskId, setOpenFeedbackTaskId] = useState<number | null>(null);
   const [isMvdOpen, setIsMvdOpen] = useState(false);
+  const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
 
   useEffect(() => {
     setLogError(null);
     setGradeError(null);
     setLogsChangedSinceGrade(false);
+    setMvdEvaluatedToLoss(false);
     setOpenFeedbackTaskId(null);
     setIsMvdOpen(false);
+    setIsAddTaskOpen(false);
   }, [date]);
 
   const dailyLogMutation = useMutation<
@@ -125,18 +132,33 @@ export function DomainCheckInCard({
     mutationFn: (payload) => gradeDomainDay(date, domain.domain_id, payload),
     onMutate: () => {
       setGradeError(null);
+      setMvdEvaluatedToLoss(false);
     },
     onError: (error) => {
       setGradeError(error);
     },
-    onSuccess: async () => {
+    onSuccess: async (result, variables) => {
       setLogsChangedSinceGrade(false);
       setIsMvdOpen(false);
       setGradeError(null);
+      setMvdEvaluatedToLoss(Boolean(variables.mvd_status) && result.status === "LOSS");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
         queryClient.invalidateQueries({ queryKey: queryKeys.day(date) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.domain(domain.domain_id) }),
+      ]);
+    },
+  });
+
+  const createTaskMutation = useMutation({
+    mutationFn: (payload: TaskCreate) =>
+      createTask(domain.domain_id, { ...payload, active_from: date }),
+    onSuccess: async () => {
+      setIsAddTaskOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.day(date) }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["domain", domain.domain_id, "tasks"] }),
       ]);
     },
   });
@@ -197,6 +219,8 @@ export function DomainCheckInCard({
 
   const activeTasks = domain.tasks.filter((task) => task.is_active);
   const activeMvdTasks = activeTasks.filter((task) => task.is_mvd);
+  const completedMvdCount = activeMvdTasks.filter((task) => task.completed === true).length;
+  const totalMvdCount = activeMvdTasks.length;
   const completedActiveCount = activeTasks.filter((task) => task.completed === true).length;
   const completedRecordedCount = domain.tasks.filter((task) => task.completed === true).length;
   const remainingForWin = Math.max(0, domain.minimum - completedActiveCount);
@@ -300,6 +324,13 @@ export function DomainCheckInCard({
         </div>
       ) : null}
 
+      {mvdEvaluatedToLoss ? (
+        <Banner tone="warning" title="MVD evaluated to LOSS">
+          Not all MVD Tasks were completed, so this day was graded as LOSS and your MVD Reason was
+          cleared. Check all MVD Tasks and submit MVD again to record MVD.
+        </Banner>
+      ) : null}
+
       {logsChangedSinceGrade && domain.result !== null ? (
         <Banner tone="info">Logs changed since last grade — Re-grade to update.</Banner>
       ) : null}
@@ -319,7 +350,23 @@ export function DomainCheckInCard({
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
           <span>{progressText}</span>
-          <span>Minimum: {domain.minimum}</span>
+          <div className="flex items-center gap-2">
+            <span>Minimum: {domain.minimum}</span>
+            {!effectiveReadOnly ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  createTaskMutation.reset();
+                  setIsAddTaskOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Add Task
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {domain.tasks.length === 0 ? (
@@ -358,9 +405,11 @@ export function DomainCheckInCard({
             >
               {gradeMutation.isPending
                 ? "Grading..."
-                : domain.result
-                  ? "Re-grade"
-                  : "Grade"}
+                : isExistingMvdDay
+                  ? "Re-grade (Normal)"
+                  : domain.result
+                    ? "Re-grade"
+                    : "Grade"}
             </Button>
             <Button
               type="button"
@@ -371,7 +420,7 @@ export function DomainCheckInCard({
               onClick={handleToggleMvdPanel}
             >
               <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-              Use MVD
+              {isExistingMvdDay ? "Edit MVD" : "Use MVD"}
             </Button>
           </div>
 
@@ -383,6 +432,8 @@ export function DomainCheckInCard({
             <MvdGradingPanel
               domainId={domain.domain_id}
               initialReason={domain.result?.mvd_reason ?? ""}
+              completedMvdCount={completedMvdCount}
+              totalMvdCount={totalMvdCount}
               consecutiveMvdWarning={Boolean(analytics?.consecutive_mvd_warning)}
               isPending={gradeMutation.isPending}
               onConfirm={handleConfirmMvd}
@@ -390,6 +441,25 @@ export function DomainCheckInCard({
             />
           ) : null}
         </div>
+      ) : null}
+
+      {!effectiveReadOnly ? (
+        <TaskFormModal
+          open={isAddTaskOpen}
+          mode="create"
+          initialTask={null}
+          isSubmitting={createTaskMutation.isPending}
+          error={createTaskMutation.error}
+          onClose={() => setIsAddTaskOpen(false)}
+          onSubmitCreate={async (payload) => {
+            try {
+              await createTaskMutation.mutateAsync(payload);
+            } catch {
+              // Error is surfaced by createTaskMutation.error
+            }
+          }}
+          onSubmitEdit={() => {}}
+        />
       ) : null}
     </article>
   );

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
+import { ONBOARDING_SEEN_STORAGE_KEY } from "../../components/onboarding/OnboardingModal";
 import type {
   DashboardDomainItem,
   DashboardResponse,
@@ -85,6 +86,7 @@ function makeDayDomain(overrides: Partial<DayDomainView> = {}): DayDomainView {
 
 function renderTodayApp(initialEntries: string[] = ["/"]) {
   window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-today-token");
+  window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
   const utils = render(
     <QueryClientProvider client={queryClient}>
@@ -838,7 +840,8 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
     expect(within(noMvdCard).getByText(/no active mvd tasks/i)).toBeInTheDocument();
 
     const existingMvdCard = screen.getByRole("heading", { name: "Existing MVD Day" }).closest("article")!;
-    expect(within(existingMvdCard).getByRole("button", { name: /use mvd/i })).toBeEnabled();
+    expect(within(existingMvdCard).getByRole("button", { name: /edit mvd/i })).toBeEnabled();
+    expect(within(existingMvdCard).getByRole("button", { name: /re-grade \(normal\)/i })).toBeEnabled();
   });
 
   it("surfaces backend 422 MVD rejections and 409 conflicts clearly without silently falling back to normal grading", async () => {
@@ -961,5 +964,201 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
     expect(screen.queryByRole("heading", { name: "Coding" })).not.toBeInTheDocument();
     expect(screen.queryByText(/no tasks configured for this domain yet/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^grade$/i })).not.toBeInTheDocument();
+  });
+
+  it("shows MVD readiness indicator, warns on incomplete MVD tasks, surfaces LOSS notice when MVD evaluates to LOSS, and labels MVD day buttons clearly", async () => {
+    const user = userEvent.setup();
+    const today = getLocalToday();
+    let result: { status: "WIN" | "LOSS" | "MVD"; mvd_reason: string | null } | null = null;
+    let mvdCompleted = false;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
+          return jsonResponse({
+            as_of: today,
+            primary_domains: [
+              makeDashboardItem({
+                domain_id: 1,
+                domain_name: "Studying",
+                minimum: 2,
+                graded_today: result !== null,
+                today_status: result?.status ?? null,
+                today_mvd_reason: result?.mvd_reason ?? null,
+              }),
+            ],
+            secondary_domains: [],
+          } satisfies DashboardResponse);
+        }
+        if (url === `/api/days/${today}` && method === "GET") {
+          return jsonResponse({
+            date: today,
+            notes: null,
+            domains: [
+              makeDayDomain({
+                domain_id: 1,
+                domain_name: "Studying",
+                minimum: 2,
+                result: result
+                  ? {
+                      domain_id: 1,
+                      user_id: 1,
+                      date: today,
+                      status: result.status,
+                      mvd_reason: result.mvd_reason,
+                    }
+                  : null,
+                tasks: [
+                  makeTask({
+                    task_id: 10,
+                    description: "Review flashcards",
+                    is_mvd: true,
+                    completed: mvdCompleted,
+                  }),
+                ],
+              }),
+            ],
+          } satisfies DayDetailResponse);
+        }
+        if (url === `/api/tasks/10/logs/${today}` && method === "PUT") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { completed: boolean };
+          mvdCompleted = body.completed;
+          return jsonResponse({
+            task_id: 10,
+            user_id: 1,
+            date: today,
+            completed: mvdCompleted,
+            feedback: null,
+          });
+        }
+        if (url === `/api/days/${today}/domains/1/result` && method === "PUT") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            mvd_status: boolean;
+            mvd_reason: string | null;
+          };
+          if (body.mvd_status && !mvdCompleted) {
+            result = { status: "LOSS", mvd_reason: null };
+          } else if (body.mvd_status && mvdCompleted) {
+            result = { status: "MVD", mvd_reason: body.mvd_reason };
+          }
+          return jsonResponse({
+            domain_id: 1,
+            user_id: 1,
+            date: today,
+            status: result!.status,
+            mvd_reason: result!.mvd_reason,
+          });
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`);
+      })
+    );
+
+    renderTodayApp(["/"]);
+
+    const card = (await screen.findByRole("heading", { name: "Studying" })).closest("article")!;
+    await user.click(within(card).getByRole("button", { name: /use mvd/i }));
+
+    // Incomplete MVD tasks warning inside panel
+    const mvdPanel = within(card).getByRole("region", { name: /mvd mode/i });
+    expect(within(mvdPanel).getByText(/0 \/ 1 mvd tasks checked — submitting mvd now will grade this day as loss/i)).toBeInTheDocument();
+
+    // Submit MVD anyway -> backend returns LOSS -> explicit card warning banner appears
+    await user.type(within(mvdPanel).getByLabelText(/mvd reason/i), "Exhausted");
+    await user.click(within(mvdPanel).getByRole("button", { name: /confirm mvd/i }));
+    expect(await within(card).findByText(/mvd evaluated to loss/i)).toBeInTheDocument();
+
+    // Check the MVD task -> reopen MVD panel -> shows emerald readiness message
+    await user.click(within(card).getByRole("checkbox", { name: "Review flashcards" }));
+    await user.click(within(card).getByRole("button", { name: /use mvd/i }));
+    const readyPanel = within(card).getByRole("region", { name: /mvd mode/i });
+    expect(
+      within(readyPanel).getByText(/1 \/ 1 mvd tasks checked — ready for mvd/i)
+    ).toBeInTheDocument();
+
+    // Submit MVD -> now MVD status -> buttons labeled "Re-grade (Normal)" and "Edit MVD"
+    await user.type(within(readyPanel).getByLabelText(/mvd reason/i), "Tired but did flashcards");
+    await user.click(within(readyPanel).getByRole("button", { name: /confirm mvd/i }));
+
+    expect(await within(card).findByRole("button", { name: /re-grade \(normal\)/i })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /edit mvd/i })).toBeInTheDocument();
+  });
+
+  it("supports quick + Add Task directly on Today, sending active_from: today and refreshing tasks", async () => {
+    const user = userEvent.setup();
+    const today = getLocalToday();
+    let tasks: DayTaskView[] = [
+      makeTask({ task_id: 10, description: "Solve 1 problem", is_mvd: true, completed: false }),
+    ];
+    let createdPayload: Record<string, unknown> | null = null;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
+          return jsonResponse({
+            as_of: today,
+            primary_domains: [makeDashboardItem({ domain_id: 1, domain_name: "Coding" })],
+            secondary_domains: [],
+          } satisfies DashboardResponse);
+        }
+        if (url === `/api/days/${today}` && method === "GET") {
+          return jsonResponse({
+            date: today,
+            notes: null,
+            domains: [makeDayDomain({ domain_id: 1, domain_name: "Coding", tasks })],
+          } satisfies DayDetailResponse);
+        }
+        if (url === "/api/domains/1/tasks" && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          createdPayload = body;
+          tasks = [
+            ...tasks,
+            makeTask({
+              task_id: 11,
+              description: String(body.description),
+              is_mvd: Boolean(body.is_mvd),
+              completed: null,
+            }),
+          ];
+          return jsonResponse(
+            {
+              task_id: 11,
+              description: String(body.description),
+              is_mvd: Boolean(body.is_mvd),
+              is_active: true,
+              active_from: String(body.active_from),
+              created_at: `${today}T09:00:00Z`,
+              domain_id: 1,
+              user_id: 1,
+            },
+            201
+          );
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`);
+      })
+    );
+
+    renderTodayApp(["/"]);
+
+    const card = (await screen.findByRole("heading", { name: "Coding" })).closest("article")!;
+    await user.click(within(card).getByRole("button", { name: /add task/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: /new task/i });
+    await user.type(within(dialog).getByLabelText(/task description/i), "Refactor API client");
+    await user.click(within(dialog).getByRole("button", { name: /create task/i }));
+
+    expect(await within(card).findByText("Refactor API client")).toBeInTheDocument();
+    expect(createdPayload).toEqual({
+      description: "Refactor API client",
+      is_mvd: false,
+      active_from: today,
+    });
   });
 });
