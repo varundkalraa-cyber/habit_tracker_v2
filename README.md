@@ -1,3 +1,83 @@
-# HabitTracker_v2
+# Habit Tracker
 
-Lets win
+Full-stack Habit Tracker with a FastAPI + SQLAlchemy + Alembic backend (`habit_tracker/backend`) and a React + Vite + TypeScript + Tailwind CSS frontend (`habit_tracker/frontend`).
+
+## Prerequisites
+
+- Python 3.12+
+- Node.js 20+ and `npm`
+
+## First-Time Setup
+
+```bash
+# 1. Create Python virtual environment and install backend dependencies
+python3 -m venv .venv
+.venv/bin/pip install -r habit_tracker/requirements.txt
+
+# 2. Install frontend dependencies
+cd habit_tracker/frontend
+npm install
+cd ../..
+```
+
+## Running Locally
+
+### Quick Start (Recommended)
+
+Run the root dev script, which applies Alembic migrations and starts both FastAPI (`http://127.0.0.1:8000`) and Vite (`http://localhost:5173`, proxying `/api` to the backend):
+
+```bash
+./dev.sh
+```
+
+Press `Ctrl+C` to stop both servers cleanly.
+
+### Manual Startup
+
+Database migrations are explicit (not run automatically on server startup).
+
+1. **Apply migrations and start the backend:**
+
+   ```bash
+   cd habit_tracker/backend
+   ../../.venv/bin/python -m alembic upgrade head
+   ../../.venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ```
+
+2. **Start the frontend (in a second terminal):**
+
+   ```bash
+   cd habit_tracker/frontend
+   npm run dev
+   ```
+
+Open `http://localhost:5173` in your browser.
+
+## Running Tests & Checks
+
+### Backend
+
+```bash
+cd habit_tracker/backend
+../../.venv/bin/pytest
+```
+
+### Frontend
+
+```bash
+cd habit_tracker/frontend
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+## Configuration
+
+Backend environment variables (all have safe local development defaults in `habit_tracker/backend/app/config.py`):
+
+- `DATABASE_URL` — defaults to `sqlite:///habit_tracker/backend/habit_tracker.db`
+- `APP_TIMEZONE` — IANA timezone name (default: `UTC`)
+- `APP_ENV` — `development` (default) or `production`
+- `JWT_SECRET_KEY` — required (32+ bytes) when `APP_ENV=production`
+- `JWT_ACCESS_TOKEN_EXPIRE_DAYS` — positive integer (default: `7`)
+- `CORS_ORIGINS` — comma-separated list of allowed origins (default: `http://localhost:5173,http://127.0.0.1:5173`)

@@ -136,6 +136,78 @@ describe("apiRequest & ApiError", () => {
     expect(headers.get("Content-Type")).toBe("application/x-www-form-urlencoded");
   });
 
+  it("produces an actionable ApiError message for empty or plain-text 5xx responses", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("", {
+        status: 500,
+        statusText: "Internal Server Error",
+      })
+    );
+
+    await expect(apiRequest("/auth/register", { method: "POST", body: {}, skipAuth: true })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 500,
+      code: "UNKNOWN_ERROR",
+      message:
+        "Server error (500): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Internal Server Error", {
+        status: 500,
+        statusText: "Internal Server Error",
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      })
+    );
+
+    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 500,
+      code: "UNKNOWN_ERROR",
+      message:
+        "Server error (500): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ unexpected: true }), {
+        status: 502,
+        statusText: "Bad Gateway",
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 502,
+      code: "UNKNOWN_ERROR",
+      message:
+        "Server error (502): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.",
+    });
+  });
+
+  it("preserves structured JSON {code, detail} payloads on 5xx responses", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: "DATABASE_UNAVAILABLE",
+          detail: "Primary database is temporarily unavailable.",
+        }),
+        {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: { "Content-Type": "application/json" },
+        }
+      )
+    );
+
+    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 503,
+      code: "DATABASE_UNAVAILABLE",
+      message: "Primary database is temporarily unavailable.",
+    });
+  });
+
   it("exposes deterministic TanStack Query key factories", () => {
     expect(queryKeys.dashboard("2026-03-10")).toEqual(["dashboard", "2026-03-10"]);
     expect(queryKeys.day("2026-03-10")).toEqual(["day", "2026-03-10"]);

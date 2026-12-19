@@ -127,19 +127,32 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     let code: ApiErrorCodeValue = "UNKNOWN_ERROR";
     let message = response.statusText || `Request failed with status ${response.status}`;
     let rawDetail: unknown = message;
+    let hasStructuredJsonError = false;
 
     const contentType = response.headers.get("content-type") ?? "";
     if (contentType.includes("application/json")) {
       try {
-        const payload = (await response.json()) as { code?: unknown; detail?: unknown };
-        if (typeof payload.code === "string" && payload.code.trim().length > 0) {
-          code = payload.code;
+        const payload = (await response.json()) as { code?: unknown; detail?: unknown } | null;
+        if (payload && typeof payload === "object") {
+          const hasCode = typeof payload.code === "string" && payload.code.trim().length > 0;
+          if (hasCode) {
+            code = payload.code as string;
+          }
+          const formattedDetail = formatErrorDetail(payload.detail, "");
+          if (formattedDetail.length > 0) {
+            rawDetail = payload.detail;
+            message = formattedDetail;
+          }
+          hasStructuredJsonError = hasCode && formattedDetail.length > 0;
         }
-        rawDetail = payload.detail;
-        message = formatErrorDetail(payload.detail, message);
       } catch {
         // Keep fallback message when body is not valid JSON
       }
+    }
+
+    if (response.status >= 500 && !hasStructuredJsonError) {
+      message = `Server error (${response.status}): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.`;
+      rawDetail = message;
     }
 
     const error = new ApiError(response.status, code, message, rawDetail);
