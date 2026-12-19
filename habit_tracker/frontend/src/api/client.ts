@@ -143,7 +143,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
             rawDetail = payload.detail;
             message = formattedDetail;
           }
-          hasStructuredJsonError = hasCode && formattedDetail.length > 0;
+          hasStructuredJsonError = hasCode || formattedDetail.length > 0;
         }
       } catch {
         // Keep fallback message when body is not valid JSON

@@ -136,54 +136,55 @@ describe("apiRequest & ApiError", () => {
     expect(headers.get("Content-Type")).toBe("application/x-www-form-urlencoded");
   });
 
-  it("produces an actionable ApiError message for empty or plain-text 5xx responses", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response("", {
-        status: 500,
-        statusText: "Internal Server Error",
-      })
-    );
-
-    await expect(apiRequest("/auth/register", { method: "POST", body: {}, skipAuth: true })).rejects.toMatchObject({
-      name: "ApiError",
+  it.each([
+    {
+      label: "empty 500 response",
+      path: "/auth/register",
+      options: { method: "POST" as const, body: {}, skipAuth: true },
+      body: "",
       status: 500,
-      code: "UNKNOWN_ERROR",
-      message:
-        "Server error (500): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.",
-    });
-
-    fetchMock.mockResolvedValueOnce(
-      new Response("Internal Server Error", {
-        status: 500,
-        statusText: "Internal Server Error",
-        headers: { "Content-Type": "text/plain; charset=utf-8" },
-      })
-    );
-
-    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
-      name: "ApiError",
+      statusText: "Internal Server Error",
+      headers: undefined,
+    },
+    {
+      label: "plain-text 500 response",
+      path: "/dashboard",
+      options: undefined,
+      body: "Internal Server Error",
       status: 500,
-      code: "UNKNOWN_ERROR",
-      message:
-        "Server error (500): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.",
-    });
-
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ unexpected: true }), {
-        status: 502,
-        statusText: "Bad Gateway",
-        headers: { "Content-Type": "application/json" },
-      })
-    );
-
-    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
-      name: "ApiError",
+      statusText: "Internal Server Error",
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    },
+    {
+      label: "unstructured JSON 502 response",
+      path: "/dashboard",
+      options: undefined,
+      body: JSON.stringify({ unexpected: true }),
       status: 502,
-      code: "UNKNOWN_ERROR",
-      message:
-        "Server error (502): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.",
-    });
-  });
+      statusText: "Bad Gateway",
+      headers: { "Content-Type": "application/json" },
+    },
+  ])(
+    "produces an actionable ApiError message for $label",
+    async ({ path, options, body, status, statusText, headers }) => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(body, {
+          status,
+          statusText,
+          headers,
+        })
+      );
+
+      const expectedMessage = `Server error (${status}): make sure the backend API is running and database migrations (alembic upgrade head) have been applied.`;
+      await expect(apiRequest(path, options)).rejects.toMatchObject({
+        name: "ApiError",
+        status,
+        code: "UNKNOWN_ERROR",
+        message: expectedMessage,
+        rawDetail: expectedMessage,
+      });
+    }
+  );
 
   it("preserves structured JSON {code, detail} payloads on 5xx responses", async () => {
     fetchMock.mockResolvedValueOnce(
@@ -205,6 +206,53 @@ describe("apiRequest & ApiError", () => {
       status: 503,
       code: "DATABASE_UNAVAILABLE",
       message: "Primary database is temporarily unavailable.",
+      rawDetail: "Primary database is temporarily unavailable.",
+    });
+  });
+
+  it("preserves detail-only JSON payloads on 5xx responses without dev-setup overwrite", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: "Upstream worker timed out.",
+        }),
+        {
+          status: 500,
+          statusText: "Internal Server Error",
+          headers: { "Content-Type": "application/json" },
+        }
+      )
+    );
+
+    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 500,
+      code: "UNKNOWN_ERROR",
+      message: "Upstream worker timed out.",
+      rawDetail: "Upstream worker timed out.",
+    });
+  });
+
+  it("preserves code-only JSON payloads on 5xx responses with statusText fallback", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: "DATABASE_UNAVAILABLE",
+        }),
+        {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: { "Content-Type": "application/json" },
+        }
+      )
+    );
+
+    await expect(apiRequest("/dashboard")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 503,
+      code: "DATABASE_UNAVAILABLE",
+      message: "Service Unavailable",
+      rawDetail: "Service Unavailable",
     });
   });
 
