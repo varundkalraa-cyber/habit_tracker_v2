@@ -9,6 +9,7 @@ import type {
   DailyLogResponse,
   DayDetailResponse,
   DayDomainView,
+  DayTaskView,
   DomainResultResponse,
 } from "../../api/types";
 import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
@@ -376,7 +377,7 @@ describe("History View", () => {
     const user = userEvent.setup();
     const pastDate = shiftLocalDate(getLocalToday(), -4);
     let createdPayload: Record<string, unknown> | null = null;
-    let tasks = [
+    let tasks: DayTaskView[] = [
       {
         task_id: 10,
         description: "Ship PR",
