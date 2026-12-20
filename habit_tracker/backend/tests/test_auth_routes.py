@@ -71,7 +71,7 @@ def test_auth_me_auto_provisions_user_and_is_idempotent(
     assert total_users == 1
 
 
-def test_auth_me_derives_display_name_from_email_prefix_when_no_profile_name(
+def test_auth_me_derives_display_name_from_email_prefix_when_no_display_name(
     client, offline_auth
 ):
     headers = offline_auth.auth_headers(

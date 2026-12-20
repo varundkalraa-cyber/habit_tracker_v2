@@ -14,6 +14,9 @@ from app.database.db import enable_sqlite_foreign_keys
 from app.services.auth_service import VerifiedSupabaseClaims, decode_supabase_jwt
 
 
+_DEFAULT_SIGNING_KEY = object()
+
+
 class OfflineSupabaseAuth:
     """Deterministic, 100% offline asymmetric (ES256) Supabase JWT issuer/verifier for tests."""
 
@@ -24,14 +27,14 @@ class OfflineSupabaseAuth:
         audience: str = "authenticated",
     ) -> None:
         self._private_key = ec.generate_private_key(ec.SECP256R1())
-        self._public_key = self._private_key.public_key()
+        self.public_key = self._private_key.public_key()
         self.issuer = issuer
         self.audience = audience
 
     def verify(self, token: str) -> VerifiedSupabaseClaims:
         return decode_supabase_jwt(
             token,
-            self._public_key,
+            self.public_key,
             issuer=self.issuer,
             audience=self.audience,
         )
@@ -50,7 +53,8 @@ class OfflineSupabaseAuth:
         exp: datetime | None = None,
         include_exp: bool = True,
         algorithm: str = "ES256",
-        signing_key=None,
+        signing_key=_DEFAULT_SIGNING_KEY,
+        headers: dict | None = None,
     ) -> str:
         now = datetime.now(timezone.utc)
         payload: dict = {"iat": now}
@@ -68,8 +72,8 @@ class OfflineSupabaseAuth:
             payload["aud"] = aud if aud is not None else self.audience
         if include_exp:
             payload["exp"] = exp if exp is not None else now + timedelta(hours=1)
-        key = self._private_key if signing_key is None else signing_key
-        return jwt.encode(payload, key, algorithm=algorithm)
+        key = self._private_key if signing_key is _DEFAULT_SIGNING_KEY else signing_key
+        return jwt.encode(payload, key, algorithm=algorithm, headers=headers)
 
     def auth_headers(
         self,

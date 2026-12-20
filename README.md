@@ -78,6 +78,8 @@ Backend environment variables (all have safe local development defaults in `habi
 - `DATABASE_URL` — defaults to `sqlite:///habit_tracker/backend/habit_tracker.db`
 - `APP_TIMEZONE` — IANA timezone name (default: `UTC`)
 - `APP_ENV` — `development` (default) or `production`
-- `JWT_SECRET_KEY` — required (32+ bytes) when `APP_ENV=production`
-- `JWT_ACCESS_TOKEN_EXPIRE_DAYS` — positive integer (default: `7`)
+- `SUPABASE_URL` — Supabase project URL (e.g. `https://<project-ref>.supabase.co`); derives `SUPABASE_JWKS_URL` and `SUPABASE_JWT_ISSUER` when unset. Required (or both `SUPABASE_JWKS_URL` and `SUPABASE_JWT_ISSUER`) when `APP_ENV=production`
+- `SUPABASE_JWKS_URL` — optional override for the Supabase JWKS endpoint (default: `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`)
+- `SUPABASE_JWT_ISSUER` — optional override for the expected JWT `iss` claim (default: `<SUPABASE_URL>/auth/v1`)
+- `SUPABASE_JWT_AUDIENCE` — expected JWT `aud` claim (default: `authenticated`)
 - `CORS_ORIGINS` — comma-separated list of allowed origins (default: `http://localhost:5173,http://127.0.0.1:5173`)

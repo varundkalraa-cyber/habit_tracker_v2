@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import SupabaseAuthConfig
 from app.models.users import User
 from app.services.exceptions import UnauthorizedError
 
@@ -34,7 +35,7 @@ def _normalize_email(raw_email: Any) -> str | None:
     return normalized if normalized else None
 
 
-def _extract_profile_display_name(payload: dict[str, Any]) -> str | None:
+def _extract_display_name(payload: dict[str, Any]) -> str | None:
     # user_metadata is user-editable and is used solely for cosmetic display_name,
     # never for authorization decisions.
     metadata = payload.get("user_metadata")
@@ -50,11 +51,11 @@ def _extract_profile_display_name(payload: dict[str, Any]) -> str | None:
 
 
 def _derive_display_name(
-    profile_display_name: str | None,
+    display_name: str | None,
     normalized_email: str | None,
 ) -> str | None:
-    if profile_display_name is not None:
-        trimmed = profile_display_name.strip()
+    if display_name is not None:
+        trimmed = display_name.strip()
         if trimmed:
             return trimmed[:_MAX_DISPLAY_NAME_LENGTH]
     if normalized_email is not None:
@@ -97,26 +98,24 @@ def decode_supabase_jwt(
     return VerifiedSupabaseClaims(
         supabase_user_id=supabase_user_id,
         email=_normalize_email(payload.get("email")),
-        display_name=_extract_profile_display_name(payload),
+        display_name=_extract_display_name(payload),
     )
 
 
 class JWKSSupabaseTokenVerifier:
     def __init__(
         self,
+        config: SupabaseAuthConfig,
         *,
-        jwks_url: str,
-        issuer: str,
-        audience: str = "authenticated",
         jwk_client: jwt.PyJWKClient | None = None,
     ) -> None:
-        self.jwks_url = jwks_url
-        self.issuer = issuer
-        self.audience = audience
+        self.config = config
         self._jwk_client = (
             jwk_client
             if jwk_client is not None
-            else jwt.PyJWKClient(jwks_url, lifespan=_JWKS_CACHE_LIFESPAN_SECONDS)
+            else jwt.PyJWKClient(
+                config.jwks_url, lifespan=_JWKS_CACHE_LIFESPAN_SECONDS
+            )
         )
 
     def verify(self, token: str) -> VerifiedSupabaseClaims:
@@ -130,8 +129,8 @@ class JWKSSupabaseTokenVerifier:
         return decode_supabase_jwt(
             token,
             signing_key.key,
-            issuer=self.issuer,
-            audience=self.audience,
+            issuer=self.config.issuer,
+            audience=self.config.audience,
         )
 
 

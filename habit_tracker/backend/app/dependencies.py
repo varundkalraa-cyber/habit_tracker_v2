@@ -5,7 +5,7 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import SupabaseAuthConfig, get_settings
 from app.database.db import SessionLocal
 from app.models.users import User
 from app.services.auth_service import (
@@ -29,27 +29,15 @@ class _UnconfiguredSupabaseTokenVerifier:
 
 
 @lru_cache(maxsize=8)
-def _build_jwks_verifier(
-    jwks_url: str,
-    issuer: str,
-    audience: str,
-) -> JWKSSupabaseTokenVerifier:
-    return JWKSSupabaseTokenVerifier(
-        jwks_url=jwks_url,
-        issuer=issuer,
-        audience=audience,
-    )
+def _build_jwks_verifier(config: SupabaseAuthConfig) -> JWKSSupabaseTokenVerifier:
+    return JWKSSupabaseTokenVerifier(config)
 
 
 def get_token_verifier() -> SupabaseTokenVerifier:
-    settings = get_settings()
-    if settings.supabase_jwks_url is None or settings.supabase_jwt_issuer is None:
+    auth_config = get_settings().supabase_auth
+    if auth_config is None:
         return _UnconfiguredSupabaseTokenVerifier()
-    return _build_jwks_verifier(
-        settings.supabase_jwks_url,
-        settings.supabase_jwt_issuer,
-        settings.supabase_jwt_audience,
-    )
+    return _build_jwks_verifier(auth_config)
 
 
 def get_db() -> Generator[Session, None, None]:

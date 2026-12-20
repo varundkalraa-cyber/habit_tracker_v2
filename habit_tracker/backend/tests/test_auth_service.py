@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
+from app.config import SupabaseAuthConfig
 from app.models.users import User
 from app.services.auth_service import (
     JWKSSupabaseTokenVerifier,
@@ -18,66 +19,21 @@ from app.services.auth_service import (
 from app.services.exceptions import UnauthorizedError
 
 
-_TEST_ISSUER = "https://exampleproj.supabase.co/auth/v1"
-_TEST_AUDIENCE = "authenticated"
-
-
-@pytest.fixture(scope="module")
-def ec_keypair():
-    private_key = ec.generate_private_key(ec.SECP256R1())
-    return private_key, private_key.public_key()
-
-
 @pytest.fixture(scope="module")
 def rsa_keypair():
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return private_key, private_key.public_key()
 
 
-def _make_jwt(
-    private_key,
-    *,
-    algorithm: str = "ES256",
-    sub: str | None = None,
-    email: str | None = "Alice@Example.com",
-    user_metadata: dict | None = None,
-    iss: str | None = _TEST_ISSUER,
-    aud: str | None = _TEST_AUDIENCE,
-    exp: datetime | None = None,
-    include_exp: bool = True,
-    headers: dict | None = None,
-) -> str:
-    now = datetime.now(timezone.utc)
-    payload: dict = {"iat": now}
-    if sub is not None:
-        payload["sub"] = sub
-    if email is not None:
-        payload["email"] = email
-    if user_metadata is not None:
-        payload["user_metadata"] = user_metadata
-    if iss is not None:
-        payload["iss"] = iss
-    if aud is not None:
-        payload["aud"] = aud
-    if include_exp:
-        payload["exp"] = exp if exp is not None else now + timedelta(hours=1)
-    return jwt.encode(payload, private_key, algorithm=algorithm, headers=headers)
-
-
-def test_decode_supabase_jwt_accepts_valid_es256_token(ec_keypair):
-    private_key, public_key = ec_keypair
+def test_decode_supabase_jwt_accepts_valid_es256_token(offline_auth):
     sub_uuid = uuid.uuid4()
-    token = _make_jwt(
-        private_key,
-        algorithm="ES256",
-        sub=str(sub_uuid),
+    token = offline_auth.issue_token(
+        sub=sub_uuid,
         email="  Alice@Example.COM  ",
         user_metadata={"full_name": "  Alice Wonderland  "},
     )
 
-    claims = decode_supabase_jwt(
-        token, public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
-    )
+    claims = offline_auth.verify(token)
 
     assert claims == VerifiedSupabaseClaims(
         supabase_user_id=sub_uuid,
@@ -86,19 +42,22 @@ def test_decode_supabase_jwt_accepts_valid_es256_token(ec_keypair):
     )
 
 
-def test_decode_supabase_jwt_accepts_valid_rs256_token(rsa_keypair):
+def test_decode_supabase_jwt_accepts_valid_rs256_token(offline_auth, rsa_keypair):
     private_key, public_key = rsa_keypair
     sub_uuid = uuid.uuid4()
-    token = _make_jwt(
-        private_key,
-        algorithm="RS256",
-        sub=str(sub_uuid),
+    token = offline_auth.issue_token(
+        sub=sub_uuid,
         email="bob@example.com",
         user_metadata={"name": "Bob Builder"},
+        algorithm="RS256",
+        signing_key=private_key,
     )
 
     claims = decode_supabase_jwt(
-        token, public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
+        token,
+        public_key,
+        issuer=offline_auth.issuer,
+        audience=offline_auth.audience,
     )
 
     assert claims == VerifiedSupabaseClaims(
@@ -108,72 +67,63 @@ def test_decode_supabase_jwt_accepts_valid_rs256_token(rsa_keypair):
     )
 
 
-def test_decode_supabase_jwt_rejects_expired_token(ec_keypair):
-    private_key, public_key = ec_keypair
-    token = _make_jwt(
-        private_key,
-        sub=str(uuid.uuid4()),
+def test_decode_supabase_jwt_rejects_expired_token(offline_auth):
+    token = offline_auth.issue_token(
+        sub=uuid.uuid4(),
         exp=datetime.now(timezone.utc) - timedelta(minutes=5),
     )
 
     with pytest.raises(UnauthorizedError) as exc_info:
-        decode_supabase_jwt(
-            token, public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
-        )
+        offline_auth.verify(token)
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.code == "TOKEN_EXPIRED"
     assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-def test_decode_supabase_jwt_rejects_wrong_signing_key(ec_keypair):
-    private_key, _ = ec_keypair
+def test_decode_supabase_jwt_rejects_wrong_signing_key(offline_auth):
     other_public_key = ec.generate_private_key(ec.SECP256R1()).public_key()
-    token = _make_jwt(private_key, sub=str(uuid.uuid4()))
+    token = offline_auth.issue_token(sub=uuid.uuid4())
 
     with pytest.raises(UnauthorizedError) as exc_info:
         decode_supabase_jwt(
-            token, other_public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
+            token,
+            other_public_key,
+            issuer=offline_auth.issuer,
+            audience=offline_auth.audience,
         )
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.code == "INVALID_TOKEN"
 
 
-def test_decode_supabase_jwt_rejects_tampered_signature(ec_keypair):
-    private_key, public_key = ec_keypair
-    token = _make_jwt(private_key, sub=str(uuid.uuid4()))
+def test_decode_supabase_jwt_rejects_tampered_signature(offline_auth):
+    token = offline_auth.issue_token(sub=uuid.uuid4())
     parts = token.split(".")
     tampered = f"{parts[0]}.{parts[1]}.tampered"
 
     with pytest.raises(UnauthorizedError) as exc_info:
-        decode_supabase_jwt(
-            tampered, public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
-        )
+        offline_auth.verify(tampered)
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.code == "INVALID_TOKEN"
 
 
-def test_decode_supabase_jwt_rejects_hs256_and_none_algorithms(ec_keypair):
-    _, public_key = ec_keypair
-    now = datetime.now(timezone.utc)
-    payload = {
-        "sub": str(uuid.uuid4()),
-        "iss": _TEST_ISSUER,
-        "aud": _TEST_AUDIENCE,
-        "iat": now,
-        "exp": now + timedelta(hours=1),
-    }
-
-    hs256_token = jwt.encode(payload, "a" * 32, algorithm="HS256")
-    none_token = jwt.encode(payload, key=None, algorithm="none")
+def test_decode_supabase_jwt_rejects_hs256_and_none_algorithms(offline_auth):
+    hs256_token = offline_auth.issue_token(
+        sub=uuid.uuid4(),
+        algorithm="HS256",
+        signing_key="a" * 32,
+    )
+    none_token = offline_auth.issue_token(
+        sub=uuid.uuid4(),
+        algorithm="none",
+        signing_key=None,
+    )
 
     for bad_token in (hs256_token, none_token):
         with pytest.raises(UnauthorizedError) as exc_info:
-            decode_supabase_jwt(
-                bad_token, public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
-            )
+            offline_auth.verify(bad_token)
         assert exc_info.value.status_code == 401
         assert exc_info.value.code == "INVALID_TOKEN"
 
@@ -182,50 +132,50 @@ def test_decode_supabase_jwt_rejects_hs256_and_none_algorithms(ec_keypair):
     "kwargs",
     [
         {"iss": "https://other.supabase.co/auth/v1"},
-        {"iss": None},
+        {"include_iss": False},
         {"aud": "anon"},
-        {"aud": None},
+        {"include_aud": False},
         {"include_exp": False},
         {"sub": None},
         {"sub": "not-a-uuid"},
     ],
 )
-def test_decode_supabase_jwt_rejects_invalid_claims(ec_keypair, kwargs):
-    private_key, public_key = ec_keypair
-    defaults = {"sub": str(uuid.uuid4())}
+def test_decode_supabase_jwt_rejects_invalid_claims(offline_auth, kwargs):
+    defaults: dict = {"sub": uuid.uuid4()}
     defaults.update(kwargs)
-    token = _make_jwt(private_key, **defaults)
+    token = offline_auth.issue_token(**defaults)
 
     with pytest.raises(UnauthorizedError) as exc_info:
-        decode_supabase_jwt(
-            token, public_key, issuer=_TEST_ISSUER, audience=_TEST_AUDIENCE
-        )
+        offline_auth.verify(token)
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.code == "INVALID_TOKEN"
 
 
-def test_jwks_verifier_resolves_signing_key_by_kid_and_rejects_unknown_kid(ec_keypair):
-    private_key, public_key = ec_keypair
-    jwk_dict = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(public_key))
+def test_jwks_verifier_resolves_signing_key_by_kid_and_rejects_unknown_kid(
+    offline_auth,
+):
+    jwk_dict = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(offline_auth.public_key))
     jwk_dict["kid"] = "test-kid-1"
     jwk_dict["use"] = "sig"
     jwk_dict["alg"] = "ES256"
 
-    jwk_client = jwt.PyJWKClient("https://exampleproj.supabase.co/auth/v1/.well-known/jwks.json")
+    jwks_url = f"{offline_auth.issuer}/.well-known/jwks.json"
+    jwk_client = jwt.PyJWKClient(jwks_url)
     jwk_client.fetch_data = lambda: {"keys": [jwk_dict]}
 
     verifier = JWKSSupabaseTokenVerifier(
-        jwks_url="https://exampleproj.supabase.co/auth/v1/.well-known/jwks.json",
-        issuer=_TEST_ISSUER,
-        audience=_TEST_AUDIENCE,
+        SupabaseAuthConfig(
+            jwks_url=jwks_url,
+            issuer=offline_auth.issuer,
+            audience=offline_auth.audience,
+        ),
         jwk_client=jwk_client,
     )
 
     sub_uuid = uuid.uuid4()
-    valid_token = _make_jwt(
-        private_key,
-        sub=str(sub_uuid),
+    valid_token = offline_auth.issue_token(
+        sub=sub_uuid,
         email="jwks@example.com",
         headers={"kid": "test-kid-1"},
     )
@@ -233,9 +183,8 @@ def test_jwks_verifier_resolves_signing_key_by_kid_and_rejects_unknown_kid(ec_ke
     assert claims.supabase_user_id == sub_uuid
     assert claims.email == "jwks@example.com"
 
-    unknown_kid_token = _make_jwt(
-        private_key,
-        sub=str(sub_uuid),
+    unknown_kid_token = offline_auth.issue_token(
+        sub=sub_uuid,
         headers={"kid": "unknown-kid"},
     )
     with pytest.raises(UnauthorizedError) as exc_info:

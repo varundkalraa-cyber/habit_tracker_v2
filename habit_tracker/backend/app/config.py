@@ -36,6 +36,13 @@ def _optional_env(name: str) -> str | None:
 
 
 @dataclass(frozen=True)
+class SupabaseAuthConfig:
+    jwks_url: str
+    issuer: str
+    audience: str = _DEFAULT_SUPABASE_JWT_AUDIENCE
+
+
+@dataclass(frozen=True)
 class Settings:
     app_env: str
     app_timezone: str
@@ -45,6 +52,16 @@ class Settings:
     supabase_jwks_url: str | None = None
     supabase_jwt_issuer: str | None = None
     supabase_jwt_audience: str = _DEFAULT_SUPABASE_JWT_AUDIENCE
+
+    @property
+    def supabase_auth(self) -> SupabaseAuthConfig | None:
+        if self.supabase_jwks_url is None or self.supabase_jwt_issuer is None:
+            return None
+        return SupabaseAuthConfig(
+            jwks_url=self.supabase_jwks_url,
+            issuer=self.supabase_jwt_issuer,
+            audience=self.supabase_jwt_audience,
+        )
 
 
 def load_settings() -> Settings:
