@@ -1,0 +1,14 @@
+# Supabase Auth (Email + Google OAuth), Managed Postgres, and Cloud Deployment
+
+We are replacing our custom username/password `Argon2id` + `HS256` JWT authentication (superseding the auth section of `ADR-0004`) with **Supabase Auth** (Email + Password and Google OAuth) on the React SPA (`@supabase/supabase-js`), while keeping **FastAPI** as our sole API and domain-logic layer verifying Supabase JWTs against the project's public JWKS endpoint (`/.well-known/jwks.json`). Production data lives in **Supabase PostgreSQL** (`ap-south-1`), with the React SPA deployed on **Vercel** and FastAPI on **Render**.
+
+- **Identity mapping without child-table churn**: `users` keeps its internal integer `user_id` primary key so all five child tables (`domains`, `tasks`, `days`, `daily_logs`, `domain_results`) remain unchanged. `users` gains unique `supabase_user_id` (UUID), `email`, and `display_name` (auto-provisioned on a user's first authenticated API call from the verified JWT's `sub`, `email`, and optional profile name). Legacy `/auth/register` and `/auth/login` endpoints are retired; `GET /auth/me` returns the provisioned `User`, and offline `pytest` stays deterministic via an injectable JWT verifier.
+- **Database & Data API security posture**: Alembic manages all tables in `public` using `psycopg[binary]` with `pool_pre_ping=True`. Row Level Security (RLS) is enabled on every table in `public` with no `anon`/`authenticated` Data API policies (deny-by-default over Supabase's PostgREST Data API), since FastAPI connects directly via Postgres and enforces strict `user_id` scoping on every query.
+- **Auth UX defaults**: Email confirmation is disabled initially to avoid Supabase's 2-emails/hour built-in SMTP cap during personal use and testing (toggleable later with custom SMTP); Google OAuth is wired in the SPA and activates once Google Cloud OAuth credentials are configured in Supabase Dashboard.
+
+## Considered Options
+
+- **Drop FastAPI and move logic to Supabase Edge Functions / PostgREST**: Rejected because our entire streak, warning, MVD, and grading engine (269 tests) is already built and verified in Python.
+- **Rewrite all tables from integer `user_id` to `auth.users(id)` UUID foreign keys**: Rejected as unnecessary churn across 5 tables, composite PKs, and test suites when a unique `supabase_user_id` column on `users` achieves the same 1:1 link cleanly.
+- **Verify Supabase JWTs with a shared `HS256` secret**: Rejected in favor of asymmetric public JWKS verification (`/.well-known/jwks.json`), following current Supabase security guidance so no signing secret needs to be distributed or rotated manually.
+- **Put app tables in a separate private schema outside `public`**: Rejected in favor of standard Alembic `public` tables with RLS enabled and deny-by-default Data API posture, keeping migrations and SQLAlchemy defaults simple while passing Supabase Security Advisors.
