@@ -14,6 +14,19 @@ _DEFAULT_CORS_ORIGINS = (
 )
 
 
+_POSTGRES_DRIVER_PREFIX = "postgresql+psycopg://"
+_BARE_POSTGRES_PREFIXES = ("postgres://", "postgresql://")
+
+
+def normalize_database_url(url: str) -> str:
+    """Point bare ``postgres://``/``postgresql://`` URLs (as issued by hosting
+    providers) at the installed psycopg (v3) driver; leave others untouched."""
+    for prefix in _BARE_POSTGRES_PREFIXES:
+        if url.startswith(prefix):
+            return _POSTGRES_DRIVER_PREFIX + url[len(prefix):]
+    return url
+
+
 @dataclass(frozen=True)
 class Settings:
     app_env: str
@@ -56,7 +69,7 @@ def load_settings() -> Settings:
     else:
         jwt_secret_key = raw_secret if (raw_secret is not None and raw_secret.strip()) else _DEV_DEFAULT_JWT_SECRET
 
-    database_url = os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL
+    database_url = normalize_database_url(os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL)
 
     raw_cors = os.environ.get("CORS_ORIGINS")
     if raw_cors is None:
