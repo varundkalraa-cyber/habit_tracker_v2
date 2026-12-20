@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: habit-tracker-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: habit_tracker/backend
+    buildCommand: pip install -r ../requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /openapi.json
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.9"
+      - key: APP_ENV
+        value: production
+      - key: APP_TIMEZONE
+        value: UTC
+      - key: SUPABASE_JWT_AUDIENCE
+        value: authenticated
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
