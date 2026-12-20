@@ -13,8 +13,11 @@ from app.database.db import enable_sqlite_foreign_keys
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
-def _make_alembic_config(db_url: str) -> Config:
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
+def _make_alembic_config(
+    db_url: str,
+    output_buffer: io.StringIO | None = None,
+) -> Config:
+    config = Config(str(BACKEND_DIR / "alembic.ini"), output_buffer=output_buffer)
     config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     config.set_main_option("sqlalchemy.url", db_url)
     return config
@@ -547,9 +550,7 @@ def test_migration_0005_supabase_identity_columns_upgrade_and_downgrade(tmp_path
 
 def _offline_sql(db_url: str, revision_range: str, direction=command.upgrade) -> str:
     buffer = io.StringIO()
-    config = Config(str(BACKEND_DIR / "alembic.ini"), output_buffer=buffer)
-    config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    config.set_main_option("sqlalchemy.url", db_url)
+    config = _make_alembic_config(db_url, output_buffer=buffer)
     direction(config, revision_range, sql=True)
     return buffer.getvalue()
 

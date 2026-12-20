@@ -45,17 +45,17 @@ def _is_postgresql() -> bool:
     return op.get_context().dialect.name == "postgresql"
 
 
+def _is_sqlite() -> bool:
+    return op.get_context().dialect.name == "sqlite"
+
+
 # SQLite batch mode recreates the table and silently loses expression indexes,
 # so there the case-insensitive username index is dropped and rebuilt around it.
 def _drop_username_index() -> None:
-    if _is_postgresql():
-        return
     op.drop_index("uq_users_username_lower", table_name="users")
 
 
 def _create_username_index() -> None:
-    if _is_postgresql():
-        return
     op.create_index(
         "uq_users_username_lower",
         "users",
@@ -65,7 +65,8 @@ def _create_username_index() -> None:
 
 
 def upgrade() -> None:
-    _drop_username_index()
+    if _is_sqlite():
+        _drop_username_index()
     with op.batch_alter_table("users", schema=None) as batch_op:
         batch_op.add_column(sa.Column("supabase_user_id", sa.Uuid(), nullable=True))
         batch_op.add_column(sa.Column("email", sa.String(length=255), nullable=True))
@@ -77,7 +78,8 @@ def upgrade() -> None:
         )
         batch_op.create_unique_constraint("uq_users_supabase_user_id", ["supabase_user_id"])
 
-    _create_username_index()
+    if _is_sqlite():
+        _create_username_index()
     op.create_index(
         "uq_users_email_lower",
         "users",
@@ -96,7 +98,8 @@ def downgrade() -> None:
             op.execute(f"ALTER TABLE public.{table} DISABLE ROW LEVEL SECURITY")
 
     op.drop_index("uq_users_email_lower", table_name="users")
-    _drop_username_index()
+    if _is_sqlite():
+        _drop_username_index()
 
     op.execute(
         sa.text(
@@ -115,4 +118,5 @@ def downgrade() -> None:
         batch_op.drop_column("email")
         batch_op.drop_column("supabase_user_id")
 
-    _create_username_index()
+    if _is_sqlite():
+        _create_username_index()
