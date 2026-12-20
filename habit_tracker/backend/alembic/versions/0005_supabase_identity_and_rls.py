@@ -46,12 +46,16 @@ def _is_postgresql() -> bool:
 
 
 # SQLite batch mode recreates the table and silently loses expression indexes,
-# so the case-insensitive username index is dropped and rebuilt around it.
+# so there the case-insensitive username index is dropped and rebuilt around it.
 def _drop_username_index() -> None:
+    if _is_postgresql():
+        return
     op.drop_index("uq_users_username_lower", table_name="users")
 
 
 def _create_username_index() -> None:
+    if _is_postgresql():
+        return
     op.create_index(
         "uq_users_username_lower",
         "users",
