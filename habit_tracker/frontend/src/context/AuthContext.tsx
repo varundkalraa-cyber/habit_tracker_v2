@@ -172,8 +172,12 @@ export function AuthProvider({ children, authClient }: AuthProviderProps) {
 
     supabaseAuth
       .getSession()
-      .then(async ({ data }) => {
+      .then(async ({ data, error }) => {
         if (cancelled) {
+          return;
+        }
+        if (error) {
+          setSessionNotice(error.message || "Authentication failed. Please sign in again.");
           return;
         }
         const initialToken = data.session?.access_token ?? null;

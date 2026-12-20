@@ -259,6 +259,20 @@ describe("Supabase Auth: Email + Password, Google OAuth, Session Sync & 401 Reco
     expect(await screen.findByRole("alert")).toHaveTextContent("Provider not enabled");
   });
 
+  it("surfaces a visible error banner on /login when getSession() returns an OAuth callback error", async () => {
+    const authClient = createMockSupabaseAuth();
+    authClient.getSession.mockResolvedValueOnce({
+      data: { session: null },
+      error: makeMockAuthError("access_denied: User cancelled sign-in", 400),
+    });
+
+    renderApp(["/"], authClient);
+
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("access_denied: User cancelled sign-in");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("updates Bearer token on TOKEN_REFRESHED events for subsequent FastAPI requests", async () => {
     const authClient = createMockSupabaseAuth(makeMockSession("initial-jwt"));
     fetchMock.mockResolvedValueOnce(

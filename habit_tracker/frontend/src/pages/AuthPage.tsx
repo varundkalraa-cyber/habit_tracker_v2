@@ -81,7 +81,7 @@ export function AuthPage() {
       } else {
         const result = await signUpWithEmail(trimmedEmail, password);
         if (result.requiresEmailConfirmation) {
-          setInfoMessage("Check your email to confirm your account, then sign in.");
+          setInfoMessage("Check your email to confirm your address, then sign in.");
         } else {
           navigate("/", { replace: true });
         }

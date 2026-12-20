@@ -6,6 +6,7 @@ type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 
 export function makeMockSession(
   accessToken: string,
+  email = "varun@example.com",
   overrides: Partial<Session> = {}
 ): Session {
   return {
@@ -17,7 +18,7 @@ export function makeMockSession(
       id: "00000000-0000-0000-0000-000000000001",
       aud: "authenticated",
       role: "authenticated",
-      email: "varun@example.com",
+      email,
       app_metadata: {},
       user_metadata: {},
       created_at: "2026-03-10T00:00:00Z",
@@ -42,7 +43,6 @@ export interface MockSupabaseAuth extends SupabaseAuthAdapter {
   signInWithOAuth: ReturnType<typeof vi.fn<SupabaseAuthAdapter["signInWithOAuth"]>>;
   signOut: ReturnType<typeof vi.fn<SupabaseAuthAdapter["signOut"]>>;
   emitAuthStateChange: (event: AuthChangeEvent, session: Session | null) => void;
-  setCurrentSession: (session: Session | null) => void;
 }
 
 export function createMockSupabaseAuth(initialSession: Session | null = null): MockSupabaseAuth {
@@ -74,29 +74,19 @@ export function createMockSupabaseAuth(initialSession: Session | null = null): M
     };
   });
 
-  const signInWithPassword = vi.fn<SupabaseAuthAdapter["signInWithPassword"]>(
-    async ({ email }) => {
-      const session = makeMockSession("supabase-signin-jwt", {
-        user: {
-          ...makeMockSession("supabase-signin-jwt").user,
-          email,
-        },
-      });
-      emitAuthStateChange("SIGNED_IN", session);
-      return { data: { session }, error: null };
-    }
-  );
-
-  const signUp = vi.fn<SupabaseAuthAdapter["signUp"]>(async ({ email }) => {
-    const session = makeMockSession("supabase-signup-jwt", {
-      user: {
-        ...makeMockSession("supabase-signup-jwt").user,
-        email,
-      },
-    });
+  const createSignedInResponse = (accessToken: string, email: string) => {
+    const session = makeMockSession(accessToken, email);
     emitAuthStateChange("SIGNED_IN", session);
     return { data: { session }, error: null };
-  });
+  };
+
+  const signInWithPassword = vi.fn<SupabaseAuthAdapter["signInWithPassword"]>(
+    async ({ email }) => createSignedInResponse("supabase-signin-jwt", email)
+  );
+
+  const signUp = vi.fn<SupabaseAuthAdapter["signUp"]>(async ({ email }) =>
+    createSignedInResponse("supabase-signup-jwt", email)
+  );
 
   const signInWithOAuth = vi.fn<SupabaseAuthAdapter["signInWithOAuth"]>(
     async ({ provider }) => ({
@@ -121,8 +111,5 @@ export function createMockSupabaseAuth(initialSession: Session | null = null): M
     signInWithOAuth,
     signOut,
     emitAuthStateChange,
-    setCurrentSession: (session: Session | null) => {
-      currentSession = session;
-    },
   };
 }
