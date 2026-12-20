@@ -13,7 +13,8 @@ import type {
   DayTaskView,
   DomainAnalyticsResponse,
 } from "../../api/types";
-import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { getLocalToday } from "../../utils/date";
 
@@ -85,13 +86,13 @@ function makeDayDomain(overrides: Partial<DayDomainView> = {}): DayDomainView {
 }
 
 function renderTodayApp(initialEntries: string[] = ["/"]) {
-  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-today-token");
   window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
+  const authClient = createMockSupabaseAuth(makeMockSession("valid-today-token"));
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
+        <AuthProvider authClient={authClient}>
           <MemoryRouter initialEntries={initialEntries}>
             <AppRoutes />
           </MemoryRouter>
@@ -158,7 +159,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       requestedUrls.push(`${method} ${url}`);
 
       if (url === "/api/auth/me") {
-        return jsonResponse({ user_id: 1, username: "varun" });
+        return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
       }
       if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
         return jsonResponse(dashboard);
@@ -214,7 +215,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/auth/me") {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url === `/api/dashboard?as_of=${today}`) {
           return jsonResponse({
@@ -325,7 +326,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}`) return jsonResponse(dashboard);
         if (url === `/api/days/${today}`) return jsonResponse(dayDetail);
         throw new Error(`Unexpected fetch: ${url}`);
@@ -375,7 +376,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}`) {
           return jsonResponse({
             as_of: today,
@@ -471,7 +472,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}`) {
           return jsonResponse({
             as_of: today,
@@ -554,7 +555,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
           dashboardFetches += 1;
           return jsonResponse({
@@ -674,7 +675,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
           return jsonResponse({
             as_of: today,
@@ -764,7 +765,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}`) {
           return jsonResponse({
             as_of: today,
@@ -883,7 +884,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}`) {
           return jsonResponse({
             as_of: today,
@@ -938,7 +939,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}`) {
           return jsonResponse({
             as_of: today,
@@ -977,7 +978,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
           return jsonResponse({
             as_of: today,
@@ -1100,7 +1101,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, username: "varun" });
+        if (url === "/api/auth/me") return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         if (url === `/api/dashboard?as_of=${today}` && method === "GET") {
           return jsonResponse({
             as_of: today,

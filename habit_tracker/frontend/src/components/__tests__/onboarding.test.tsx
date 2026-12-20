@@ -4,17 +4,18 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
-import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { ONBOARDING_SEEN_STORAGE_KEY } from "../onboarding/OnboardingModal";
 
 function renderAppWithOnboarding(initialEntries: string[] = ["/"]) {
-  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-onboarding-token");
   const queryClient = createQueryClient();
+  const authClient = createMockSupabaseAuth(makeMockSession("valid-onboarding-token"));
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
+        <AuthProvider authClient={authClient}>
           <MemoryRouter initialEntries={initialEntries}>
             <AppRoutes />
           </MemoryRouter>
@@ -51,10 +52,13 @@ describe("Interactive New-User Onboarding Cards", () => {
             { status: 200, headers: { "Content-Type": "application/json" } }
           );
         }
-        return new Response(JSON.stringify({ user_id: 1, username: "varun" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({ user_id: 1, email: "varun@example.com", display_name: "Varun" }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
       })
     );
   });

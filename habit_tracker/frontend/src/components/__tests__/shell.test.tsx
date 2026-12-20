@@ -5,18 +5,19 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
 import { ONBOARDING_SEEN_STORAGE_KEY } from "../onboarding/OnboardingModal";
-import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { Badge, Banner, Modal, StatusBadge } from "../ui";
 
 function renderAuthenticatedApp(initialEntries: string[] = ["/"]) {
-  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-shell-token");
   window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
+  const authClient = createMockSupabaseAuth(makeMockSession("valid-shell-token"));
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
+        <AuthProvider authClient={authClient}>
           <MemoryRouter initialEntries={initialEntries}>
             <AppRoutes />
           </MemoryRouter>
@@ -66,10 +67,13 @@ describe("ThemeProvider, Navigation Shell & UI Primitives", () => {
             }
           );
         }
-        return new Response(JSON.stringify({ user_id: 1, username: "varun" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({ user_id: 1, email: "varun@example.com", display_name: "Varun" }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
       })
     );
   });

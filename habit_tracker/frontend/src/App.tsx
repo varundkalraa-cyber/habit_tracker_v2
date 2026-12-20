@@ -80,10 +80,12 @@ function AuthenticatedLayout() {
     }
   };
 
-  const handleSignOut = () => {
-    logout();
+  const handleSignOut = async () => {
+    await logout();
     navigate("/login", { replace: true });
   };
+
+  const userIdentityLabel = user?.display_name?.trim() || user?.email || "User";
 
   return (
     <>
@@ -93,7 +95,7 @@ function AuthenticatedLayout() {
           user ? (
             <div className="flex items-center gap-2">
               <span className="max-w-[96px] truncate text-xs font-medium text-slate-600 sm:max-w-none dark:text-slate-300">
-                {user.username}
+                {userIdentityLabel}
               </span>
               <Button
                 variant="secondary"
