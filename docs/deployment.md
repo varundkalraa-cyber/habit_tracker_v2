@@ -26,13 +26,16 @@ The production Supabase project (`habit-tracker`) details:
    - Toggle **Confirm email** **OFF** during initial launch so new users sign in immediately without hitting Supabase's built-in SMTP rate limit (can be re-enabled later with custom SMTP).
 2. **URL Configuration** (`Authentication → URL Configuration`):
    - **Site URL**: `https://<your-app>.vercel.app` (use `http://localhost:5173` while testing locally before deploying Vercel).
-   - **Redirect URLs** — add all of the following:
+   - **Redirect URLs** — add both the bare origins (matching `redirectTo: window.location.origin`) and the `/**` wildcard patterns:
      ```text
+     http://localhost:5173
      http://localhost:5173/**
+     http://127.0.0.1:5173
      http://127.0.0.1:5173/**
+     https://<your-app>.vercel.app
      https://<your-app>.vercel.app/**
      ```
-     *(Optional: add `https://<your-app>-*.vercel.app/**` if you want Vercel preview deployments to complete OAuth redirects.)*
+     *(Optional: add `https://<your-app>-*.vercel.app` and `https://<your-app>-*.vercel.app/**` if you want Vercel preview deployments to complete OAuth redirects.)*
 
 ---
 
@@ -88,12 +91,17 @@ The repository root includes [`render.yaml`](../render.yaml) configured for the 
 
    | Variable | Value |
    |---|---|
-   | `APP_ENV` | `production` |
-   | `APP_TIMEZONE` | `UTC` *(or your IANA timezone, e.g. `Asia/Kolkata`)* |
    | `DATABASE_URL` | Supabase PostgreSQL **Session Pooler** URI (`postgresql://postgres.arilahsnamgczrrnwgey:<db-password>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres`) from **Supabase Dashboard → Project Settings → Database → Connect** *(Session Pooler is recommended on Render for IPv4 compatibility)* |
    | `SUPABASE_URL` | `https://arilahsnamgczrrnwgey.supabase.co` |
-   | `SUPABASE_JWT_AUDIENCE` | `authenticated` |
    | `CORS_ORIGINS` | `https://<your-app>.vercel.app` *(exact origin, no trailing slash; comma-separate multiple origins if needed)* |
+
+   The remaining backend variables have default `value:` entries in `render.yaml` and do not prompt on Blueprint import (override in Render Dashboard if needed):
+
+   | Variable | Default in `render.yaml` |
+   |---|---|
+   | `APP_ENV` | `production` |
+   | `APP_TIMEZONE` | `UTC` *(override with your IANA timezone, e.g. `Asia/Kolkata`, if desired)* |
+   | `SUPABASE_JWT_AUDIENCE` | `authenticated` |
 
 3. Deploy the service. Render runs `alembic upgrade head` automatically before starting `uvicorn`, ensuring all migrations and Row Level Security (RLS) rules are applied to Supabase PostgreSQL.
 4. Copy your live Render URL (e.g. `https://habit-tracker-api.onrender.com`).

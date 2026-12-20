@@ -5,6 +5,10 @@ services:
     region: singapore
     plan: free
     rootDir: habit_tracker/backend
+    buildFilter:
+      paths:
+        - habit_tracker/backend/**
+        - habit_tracker/requirements.txt
     buildCommand: pip install -r ../requirements.txt
     startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /openapi.json
