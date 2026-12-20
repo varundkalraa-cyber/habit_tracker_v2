@@ -1,56 +1,50 @@
 from datetime import date, timedelta
+import uuid
 
 from fastapi.testclient import TestClient
 import pytest
 
 from app.config import get_today
-from app.dependencies import get_db
+from app.dependencies import get_db, get_token_verifier
 from app.main import create_app
 
 
 @pytest.fixture()
-def client(db_session):
+def client(db_session, offline_auth):
     app = create_app()
 
     def override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_token_verifier] = lambda: offline_auth
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
 
 
-def _register_and_login(
-    client: TestClient, username: str, password: str = "secure-password-1"
-) -> dict:
-    reg = client.post(
-        "/auth/register",
-        json={"username": username, "password": password},
+def _authenticate(client: TestClient, offline_auth, name: str) -> dict:
+    headers = offline_auth.auth_headers(
+        sub=uuid.uuid4(),
+        email=f"{name}@example.com",
+        display_name=name.title(),
     )
-    assert reg.status_code == 201
-    user_id = reg.json()["user_id"]
-
-    login = client.post(
-        "/auth/login",
-        data={"username": username, "password": password},
-    )
-    assert login.status_code == 200
-    token = login.json()["access_token"]
+    me = client.get("/auth/me", headers=headers)
+    assert me.status_code == 200
     return {
-        "user_id": user_id,
-        "headers": {"Authorization": f"Bearer {token}"},
+        "user_id": me.json()["user_id"],
+        "headers": headers,
     }
 
 
 @pytest.fixture()
-def alice(client):
-    return _register_and_login(client, "alice")
+def alice(client, offline_auth):
+    return _authenticate(client, offline_auth, "alice")
 
 
 @pytest.fixture()
-def bob(client):
-    return _register_and_login(client, "bob")
+def bob(client, offline_auth):
+    return _authenticate(client, offline_auth, "bob")
 
 
 def test_unauthenticated_analytics_and_dashboard_routes_return_401(client):
@@ -203,9 +197,11 @@ def test_days_list_and_day_detail_routes_200_and_422(client, alice):
     }
 
 
-def test_end_to_end_user_lifecycle_tracking_archiving_cutoff_and_dashboard(client):
-    # 1. Register & login
-    auth = _register_and_login(client, "harvey_e2e")
+def test_end_to_end_user_lifecycle_tracking_archiving_cutoff_and_dashboard(
+    client, offline_auth
+):
+    # 1. Authenticate & auto-provision user
+    auth = _authenticate(client, offline_auth, "harvey_e2e")
     headers = auth["headers"]
 
     today = get_today()

@@ -1,4 +1,5 @@
 import importlib
+import uuid
 import warnings
 
 from pydantic import PydanticDeprecatedSince20
@@ -14,14 +15,24 @@ def test_user_response_validates_from_orm_without_v1_config_deprecation(db_sessi
 
     UserResponse = users_schemas.UserResponse
 
-    user = User(username="schema_test_user", password_hash="hashed_pw")
+    sub_uuid = uuid.uuid4()
+    user = User(
+        username=f"sb_{sub_uuid.hex}",
+        password_hash=None,
+        supabase_user_id=sub_uuid,
+        email="alice@example.com",
+        display_name="Alice",
+    )
     db_session.add(user)
     db_session.commit()
     db_session.refresh(user)
 
     response = UserResponse.model_validate(user)
 
-    assert response.user_id == user.user_id
-    assert response.username == "schema_test_user"
+    assert response.model_dump() == {
+        "user_id": user.user_id,
+        "email": "alice@example.com",
+        "display_name": "Alice",
+    }
     assert UserResponse.model_config.get("from_attributes") is True
     assert not hasattr(UserResponse, "Config")

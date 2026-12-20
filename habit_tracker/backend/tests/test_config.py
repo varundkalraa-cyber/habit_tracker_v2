@@ -10,9 +10,11 @@ def test_load_settings_defaults(monkeypatch):
     for var in (
         "APP_ENV",
         "APP_TIMEZONE",
-        "JWT_SECRET_KEY",
-        "JWT_ACCESS_TOKEN_EXPIRE_DAYS",
         "DATABASE_URL",
+        "SUPABASE_URL",
+        "SUPABASE_JWKS_URL",
+        "SUPABASE_JWT_ISSUER",
+        "SUPABASE_JWT_AUDIENCE",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -21,27 +23,56 @@ def test_load_settings_defaults(monkeypatch):
     assert isinstance(settings, Settings)
     assert settings.app_env == "development"
     assert settings.app_timezone == "UTC"
-    assert settings.jwt_access_token_expire_days == 7
     assert settings.database_url.startswith("sqlite:///")
     assert settings.database_url.endswith("habit_tracker.db")
-    assert len(settings.jwt_secret_key.encode("utf-8")) >= 32
+    assert settings.supabase_url is None
+    assert settings.supabase_jwks_url is None
+    assert settings.supabase_jwt_issuer is None
+    assert settings.supabase_jwt_audience == "authenticated"
 
 
-def test_load_settings_from_environment(monkeypatch):
-    secret = "a" * 40
+def test_load_settings_derives_jwks_and_issuer_from_supabase_url(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("APP_TIMEZONE", "Asia/Kolkata")
-    monkeypatch.setenv("JWT_SECRET_KEY", secret)
-    monkeypatch.setenv("JWT_ACCESS_TOKEN_EXPIRE_DAYS", "14")
     monkeypatch.setenv("DATABASE_URL", "sqlite:////tmp/custom.db")
+    monkeypatch.setenv("SUPABASE_URL", "https://exampleproj.supabase.co/")
+    monkeypatch.delenv("SUPABASE_JWKS_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_JWT_ISSUER", raising=False)
+    monkeypatch.delenv("SUPABASE_JWT_AUDIENCE", raising=False)
 
     settings = load_settings()
 
     assert settings.app_env == "production"
     assert settings.app_timezone == "Asia/Kolkata"
-    assert settings.jwt_secret_key == secret
-    assert settings.jwt_access_token_expire_days == 14
     assert settings.database_url == "sqlite:////tmp/custom.db"
+    assert settings.supabase_url == "https://exampleproj.supabase.co"
+    assert (
+        settings.supabase_jwks_url
+        == "https://exampleproj.supabase.co/auth/v1/.well-known/jwks.json"
+    )
+    assert settings.supabase_jwt_issuer == "https://exampleproj.supabase.co/auth/v1"
+    assert settings.supabase_jwt_audience == "authenticated"
+
+
+def test_load_settings_allows_explicit_jwks_issuer_and_audience_overrides(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "SUPABASE_JWKS_URL",
+        "https://custom.supabase.co/auth/v1/.well-known/jwks.json",
+    )
+    monkeypatch.setenv("SUPABASE_JWT_ISSUER", "https://custom.supabase.co/auth/v1")
+    monkeypatch.setenv("SUPABASE_JWT_AUDIENCE", "custom-aud")
+
+    settings = load_settings()
+
+    assert settings.supabase_url is None
+    assert (
+        settings.supabase_jwks_url
+        == "https://custom.supabase.co/auth/v1/.well-known/jwks.json"
+    )
+    assert settings.supabase_jwt_issuer == "https://custom.supabase.co/auth/v1"
+    assert settings.supabase_jwt_audience == "custom-aud"
 
 
 def test_invalid_timezone_raises_value_error(monkeypatch):
@@ -51,48 +82,31 @@ def test_invalid_timezone_raises_value_error(monkeypatch):
         load_settings()
 
 
-@pytest.mark.parametrize("bad_days", ["0", "-3", "abc"])
-def test_invalid_jwt_expire_days_raises_value_error(monkeypatch, bad_days):
-    monkeypatch.setenv("JWT_ACCESS_TOKEN_EXPIRE_DAYS", bad_days)
-
-    with pytest.raises(ValueError, match="JWT_ACCESS_TOKEN_EXPIRE_DAYS"):
-        load_settings()
-
-
-@pytest.mark.parametrize("secret", [None, "", "   ", "short-secret-under-32-bytes"])
-def test_production_fails_fast_when_jwt_secret_missing_or_short(monkeypatch, secret):
+@pytest.mark.parametrize("supabase_url", [None, "", "   "])
+def test_production_fails_fast_when_supabase_auth_config_missing(
+    monkeypatch, supabase_url
+):
     monkeypatch.setenv("APP_ENV", "production")
-    if secret is None:
-        monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_JWKS_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_JWT_ISSUER", raising=False)
+    if supabase_url is None:
+        monkeypatch.delenv("SUPABASE_URL", raising=False)
     else:
-        monkeypatch.setenv("JWT_SECRET_KEY", secret)
+        monkeypatch.setenv("SUPABASE_URL", supabase_url)
 
-    with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
+    with pytest.raises(ValueError, match="SUPABASE_URL"):
         load_settings()
-
-
-def test_production_accepts_32_byte_secret(monkeypatch):
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("JWT_SECRET_KEY", "x" * 32)
-
-    settings = load_settings()
-
-    assert settings.jwt_secret_key == "x" * 32
 
 
 def test_get_today_respects_configured_timezone():
     kiritimati = Settings(
         app_env="development",
         app_timezone="Pacific/Kiritimati",
-        jwt_secret_key="d" * 32,
-        jwt_access_token_expire_days=7,
         database_url="sqlite:///:memory:",
     )
     pago_pago = Settings(
         app_env="development",
         app_timezone="Pacific/Pago_Pago",
-        jwt_secret_key="d" * 32,
-        jwt_access_token_expire_days=7,
         database_url="sqlite:///:memory:",
     )
 

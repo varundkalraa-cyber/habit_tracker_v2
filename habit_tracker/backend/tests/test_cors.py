@@ -31,10 +31,10 @@ def test_cors_preflight_allows_configured_origin_and_blocks_disallowed(monkeypat
     client = TestClient(create_app())
 
     allowed = client.options(
-        "/auth/login",
+        "/auth/me",
         headers={
             "Origin": "http://localhost:5173",
-            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Method": "GET",
             "Access-Control-Request-Headers": "Authorization, Content-Type",
         },
     )
@@ -43,10 +43,10 @@ def test_cors_preflight_allows_configured_origin_and_blocks_disallowed(monkeypat
     assert "authorization" in allowed.headers.get("access-control-allow-headers", "").lower()
 
     disallowed = client.options(
-        "/auth/login",
+        "/auth/me",
         headers={
             "Origin": "https://evil.example.com",
-            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Method": "GET",
         },
     )
     assert disallowed.headers.get("access-control-allow-origin") is None
