@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
+import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, func
+from sqlalchemy import CheckConstraint, DateTime, Index, String, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -19,9 +20,26 @@ class User(Base):
         unique=True
     )
 
-    password_hash: Mapped[str] = mapped_column(
+    # Legacy local-password hash; NULL for users provisioned via Supabase Auth.
+    password_hash: Mapped[str | None] = mapped_column(
         String(255),
-        nullable=False
+        nullable=True
+    )
+
+    # Supabase Auth identity (JWT ``sub``); the integer user_id stays the PK.
+    supabase_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        nullable=True
+    )
+
+    email: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
+    )
+
+    display_name: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True
     )
 
     domains: Mapped[list["Domain"]] = relationship(
@@ -49,6 +67,15 @@ class User(Base):
         Index(
             "uq_users_username_lower",
             func.lower(func.trim(username)),
+            unique=True,
+        ),
+        UniqueConstraint(
+            "supabase_user_id",
+            name="uq_users_supabase_user_id"
+        ),
+        Index(
+            "uq_users_email_lower",
+            func.lower(func.trim(email)),
             unique=True,
         ),
     )

@@ -39,19 +39,10 @@ export interface ApiErrorEnvelope {
   detail: string | unknown[];
 }
 
-export interface UserRegister {
-  username: string;
-  password: string;
-}
-
 export interface UserResponse {
   user_id: number;
-  username: string;
-}
-
-export interface TokenResponse {
-  access_token: string;
-  token_type: string;
+  email: string | null;
+  display_name: string | null;
 }
 
 export interface DomainCreate {

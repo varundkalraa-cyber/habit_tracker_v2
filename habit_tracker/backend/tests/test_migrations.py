@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import io
 from pathlib import Path
 
 from alembic import command
@@ -12,8 +13,11 @@ from app.database.db import enable_sqlite_foreign_keys
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
-def _make_alembic_config(db_url: str) -> Config:
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
+def _make_alembic_config(
+    db_url: str,
+    output_buffer: io.StringIO | None = None,
+) -> Config:
+    config = Config(str(BACKEND_DIR / "alembic.ini"), output_buffer=output_buffer)
     config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     config.set_main_option("sqlalchemy.url", db_url)
     return config
@@ -238,7 +242,7 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             user_row = conn.execute(text("SELECT user_id, username FROM users")).fetchone()
             row = conn.execute(text("SELECT domain_id, domain_name, is_active FROM domains")).fetchone()
-        assert version == "0004"
+        assert version == "0005"
         assert user_row == (1, "carol")
         assert row == (1, "Reading", 1)
 
@@ -322,7 +326,7 @@ def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
                 text("SELECT domain_id, domain_name, is_active, minimum, user_id FROM domains ORDER BY domain_id")
             ).fetchall()
 
-        assert version == "0004"
+        assert version == "0005"
         assert users == [(1, "alice"), (2, "bob")]
         assert domains == [(1, "Coding", 1, 2, 1), (2, "Fitness", 1, 1, 2)]
 
@@ -438,3 +442,143 @@ def test_migration_0004_task_active_from_upgrade_and_downgrade(tmp_path):
                 text("SELECT task_id, description FROM tasks ORDER BY task_id")
             ).fetchall()
         assert rows == [(1, "Existing task"), (2, "Backfilled task")]
+
+
+SUPABASE_UUID_A = "6f1c9a52-3d0e-4c8b-9a51-2b7f4e0d1a11"
+SUPABASE_UUID_B = "0b8e2d7c-91f4-4a3e-8c6d-5e2a1f9b7c22"
+RLS_TABLES = (
+    "users",
+    "domains",
+    "tasks",
+    "days",
+    "daily_logs",
+    "domain_results",
+    "alembic_version",
+)
+
+
+def test_migration_0005_supabase_identity_columns_upgrade_and_downgrade(tmp_path):
+    db_path = tmp_path / "migration_0005.db"
+    db_url = f"sqlite:///{db_path}"
+    alembic_cfg = _make_alembic_config(db_url)
+    now = "2026-12-20 10:00:00"
+
+    command.upgrade(alembic_cfg, "0004")
+
+    with _sqlite_engine(db_url) as engine:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (user_id, username, password_hash, created_at) "
+                    "VALUES (1, 'legacy', 'hash_legacy', :now)"
+                ),
+                {"now": now},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO domains (domain_id, domain_name, is_primary, is_active, minimum, created_at, user_id) "
+                    "VALUES (1, 'Coding', 1, 1, 1, :now, 1)"
+                ),
+                {"now": now},
+            )
+
+    command.upgrade(alembic_cfg, "0005")
+
+    with _sqlite_engine(db_url) as engine:
+        user_cols = {c["name"]: c for c in inspect(engine).get_columns("users")}
+        assert user_cols["supabase_user_id"]["nullable"] is True
+        assert user_cols["email"]["nullable"] is True
+        assert user_cols["display_name"]["nullable"] is True
+        assert user_cols["password_hash"]["nullable"] is True
+
+        with engine.begin() as conn:
+            legacy = conn.execute(
+                text(
+                    "SELECT user_id, username, password_hash, supabase_user_id, email, display_name "
+                    "FROM users WHERE user_id = 1"
+                )
+            ).fetchone()
+            assert legacy == (1, "legacy", "hash_legacy", None, None, None)
+            assert conn.execute(text("SELECT domain_name FROM domains")).scalar_one() == "Coding"
+
+            # A Supabase-provisioned user needs no password hash.
+            conn.execute(
+                text(
+                    "INSERT INTO users (user_id, username, password_hash, supabase_user_id, email, display_name, created_at) "
+                    "VALUES (2, 'ada', NULL, :sub, 'ada@example.com', 'Ada', :now)"
+                ),
+                {"sub": SUPABASE_UUID_A.replace("-", ""), "now": now},
+            )
+
+        # The same Supabase identity cannot be linked to two users.
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO users (username, supabase_user_id, email, created_at) "
+                        "VALUES ('ada2', :sub, 'other@example.com', :now)"
+                    ),
+                    {"sub": SUPABASE_UUID_A.replace("-", ""), "now": now},
+                )
+
+        # Email uniqueness is case- and whitespace-insensitive.
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO users (username, supabase_user_id, email, created_at) "
+                        "VALUES ('ada3', :sub, ' ADA@Example.com ', :now)"
+                    ),
+                    {"sub": SUPABASE_UUID_B.replace("-", ""), "now": now},
+                )
+
+    command.downgrade(alembic_cfg, "0004")
+
+    with _sqlite_engine(db_url) as engine:
+        user_cols = {c["name"]: c for c in inspect(engine).get_columns("users")}
+        assert {"supabase_user_id", "email", "display_name"}.isdisjoint(user_cols)
+        assert user_cols["password_hash"]["nullable"] is False
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT user_id, username, password_hash FROM users ORDER BY user_id")
+            ).fetchall()
+            version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+        # Supabase-only users keep their row but get an unusable password placeholder.
+        assert rows == [(1, "legacy", "hash_legacy"), (2, "ada", "!")]
+        assert version == "0004"
+
+
+def _offline_sql(db_url: str, revision_range: str, direction=command.upgrade) -> str:
+    buffer = io.StringIO()
+    config = _make_alembic_config(db_url, output_buffer=buffer)
+    direction(config, revision_range, sql=True)
+    return buffer.getvalue()
+
+
+PG_URL = "postgresql+psycopg://u:p@localhost/postgres"
+
+
+def test_migration_0005_enables_rls_on_every_public_table_on_postgres():
+    pg_sql = _offline_sql(PG_URL, "0004:0005")
+    for table in RLS_TABLES:
+        assert f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY" in pg_sql
+    # Deny-by-default: no Data API policies are created for anon/authenticated.
+    assert "CREATE POLICY" not in pg_sql.upper()
+    # SQLite has no RLS; test_migration_0005_supabase_identity_columns_upgrade_and_downgrade
+    # proves the same revision applies cleanly there.
+
+
+def test_migration_0005_downgrade_disables_rls_on_postgres():
+    pg_sql = _offline_sql(PG_URL, "0005:0004", direction=command.downgrade)
+
+    for table in RLS_TABLES:
+        assert f"ALTER TABLE public.{table} DISABLE ROW LEVEL SECURITY" in pg_sql
+
+
+def test_orm_models_match_migrated_schema(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'model_drift.db'}"
+    alembic_cfg = _make_alembic_config(db_url)
+    command.upgrade(alembic_cfg, "head")
+
+    # Raises if autogenerate detects differences between app.models and head.
+    command.check(alembic_cfg)

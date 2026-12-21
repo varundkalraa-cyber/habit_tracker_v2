@@ -75,7 +75,7 @@ describe("apiRequest & ApiError", () => {
 
     let caught: unknown;
     try {
-      await apiRequest("/auth/register", { method: "POST", body: {}, skipAuth: true });
+      await apiRequest("/domains", { method: "POST", body: {}, skipAuth: true });
     } catch (err) {
       caught = err;
     }
@@ -113,7 +113,7 @@ describe("apiRequest & ApiError", () => {
 
     fetchMock.mockResolvedValueOnce(
       new Response(
-        JSON.stringify({ code: "INVALID_CREDENTIALS", detail: "Invalid username or password." }),
+        JSON.stringify({ code: "UNAUTHORIZED", detail: "Missing bearer token." }),
         {
           status: 401,
           headers: { "Content-Type": "application/json" },
@@ -122,12 +122,12 @@ describe("apiRequest & ApiError", () => {
     );
 
     await expect(
-      apiRequest("/auth/login", {
+      apiRequest("/auth/me", {
         method: "POST",
-        formBody: new URLSearchParams({ username: "alice", password: "wrong" }),
+        formBody: new URLSearchParams({ key: "value" }),
         skipAuth: true,
       })
-    ).rejects.toMatchObject({ status: 401, code: "INVALID_CREDENTIALS" });
+    ).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
 
     expect(onUnauthorized).not.toHaveBeenCalled();
     const [, init] = fetchMock.mock.calls[0];
@@ -139,7 +139,7 @@ describe("apiRequest & ApiError", () => {
   it.each([
     {
       label: "empty 500 response",
-      path: "/auth/register",
+      path: "/domains",
       options: { method: "POST" as const, body: {}, skipAuth: true },
       body: "",
       status: 500,

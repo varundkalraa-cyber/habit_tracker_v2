@@ -6,63 +6,108 @@ import { Banner, Button, Card } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 
-type AuthMode = "login" | "register";
+type AuthMode = "signin" | "signup";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function getErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    return err.message;
+  }
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "message" in err &&
+    typeof (err as { message?: unknown }).message === "string" &&
+    (err as { message: string }).message.trim().length > 0
+  ) {
+    return (err as { message: string }).message;
+  }
+  return "Unable to complete request. Please try again.";
+}
 
 export function AuthPage() {
   const navigate = useNavigate();
-  const { login, register, sessionNotice, clearSessionNotice } = useAuth();
+  const { signInWithEmail, signUpWithEmail, signInWithGoogle, sessionNotice, clearSessionNotice } =
+    useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  const [mode, setMode] = useState<AuthMode>("login");
-  const [username, setUsername] = useState("");
+  const [mode, setMode] = useState<AuthMode>("signin");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setErrorMessage(null);
+    setInfoMessage(null);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
+    setInfoMessage(null);
     clearSessionNotice();
 
-    const trimmedUsername = username.trim();
-    if (!trimmedUsername) {
-      setErrorMessage("Username is required.");
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setErrorMessage("Email is required.");
       return;
     }
 
-    if (mode === "register" && password.length < 8) {
-      setErrorMessage("Password must be at least 8 characters.");
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setErrorMessage("Please enter a valid email address.");
       return;
     }
 
-    if (mode === "login" && password.length === 0) {
+    if (mode === "signup" && password.length < 6) {
+      setErrorMessage("Password must be at least 6 characters.");
+      return;
+    }
+
+    if (mode === "signin" && password.length === 0) {
       setErrorMessage("Password is required.");
       return;
     }
 
     setIsSubmitting(true);
     try {
-      if (mode === "login") {
-        await login(trimmedUsername, password);
+      if (mode === "signin") {
+        await signInWithEmail(trimmedEmail, password);
+        navigate("/", { replace: true });
       } else {
-        await register(trimmedUsername, password);
+        const result = await signUpWithEmail(trimmedEmail, password);
+        if (result.requiresEmailConfirmation) {
+          setInfoMessage("Check your email to confirm your address, then sign in.");
+        } else {
+          navigate("/", { replace: true });
+        }
       }
-      navigate("/", { replace: true });
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMessage(err.message);
-      } else {
-        setErrorMessage("Unable to complete request. Please try again.");
-      }
+      setErrorMessage(getErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMessage(null);
+    setInfoMessage(null);
+    clearSessionNotice();
+    setIsGoogleLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setErrorMessage(getErrorMessage(err));
+    } finally {
+      setIsGoogleLoading(false);
+    }
+  };
+
+  const isBusy = isSubmitting || isGoogleLoading;
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -98,10 +143,10 @@ export function AuthPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={mode === "login"}
-            onClick={() => switchMode("login")}
+            aria-selected={mode === "signin"}
+            onClick={() => switchMode("signin")}
             className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
-              mode === "login"
+              mode === "signin"
                 ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
@@ -112,22 +157,28 @@ export function AuthPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={mode === "register"}
-            onClick={() => switchMode("register")}
+            aria-selected={mode === "signup"}
+            onClick={() => switchMode("signup")}
             className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
-              mode === "register"
+              mode === "signup"
                 ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
             <UserPlus className="h-4 w-4" aria-hidden="true" />
-            Register
+            Sign Up
           </button>
         </div>
 
         {sessionNotice ? (
           <Banner tone="warning" className="mb-4">
             {sessionNotice}
+          </Banner>
+        ) : null}
+
+        {infoMessage ? (
+          <Banner tone="info" className="mb-4">
+            {infoMessage}
           </Banner>
         ) : null}
 
@@ -140,19 +191,19 @@ export function AuthPage() {
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
             <label
-              htmlFor="auth-username"
+              htmlFor="auth-email"
               className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200"
             >
-              Username
+              Email
             </label>
             <input
-              id="auth-username"
-              name="username"
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder="e.g. varun"
+              id="auth-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
@@ -168,24 +219,46 @@ export function AuthPage() {
               id="auth-password"
               name="password"
               type="password"
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder={mode === "register" ? "At least 8 characters" : "Enter your password"}
+              placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" disabled={isBusy}>
             {isSubmitting
-              ? mode === "login"
+              ? mode === "signin"
                 ? "Signing in..."
-                : "Registering..."
-              : mode === "login"
+                : "Signing up..."
+              : mode === "signin"
                 ? "Sign In"
-                : "Register"}
+                : "Sign Up"}
           </Button>
         </form>
+
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+          <span className="text-xs font-medium uppercase tracking-wider text-slate-400">or</span>
+          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+        </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full"
+          disabled={isBusy}
+          onClick={handleGoogleSignIn}
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M21.35 11.1H12v2.98h5.35c-.23 1.5-1.74 4.4-5.35 4.4-3.22 0-5.85-2.66-5.85-5.95S8.78 6.58 12 6.58c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.68 4.02 14.55 3.1 12 3.1 6.97 3.1 2.9 7.17 2.9 12.2S6.97 21.3 12 21.3c6.93 0 9.6-4.86 9.6-7.38 0-.5-.05-.88-.12-1.26-.04-.2-.08-.38-.13-.56Z"
+            />
+          </svg>
+          {isGoogleLoading ? "Redirecting to Google..." : "Continue with Google"}
+        </Button>
       </Card>
     </div>
   );

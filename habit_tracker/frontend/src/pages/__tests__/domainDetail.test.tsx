@@ -10,7 +10,8 @@ import type {
   DomainResponse,
   DomainResultResponse,
 } from "../../api/types";
-import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { getLocalToday } from "../../utils/date";
 
@@ -54,13 +55,13 @@ function makeAnalytics(overrides: Partial<DomainAnalyticsResponse> = {}): Domain
 }
 
 function renderDomainDetailApp(initialPath = "/domains/1") {
-  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-detail-token");
   window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
+  const authClient = createMockSupabaseAuth(makeMockSession("valid-detail-token"));
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
+        <AuthProvider authClient={authClient}>
           <MemoryRouter initialEntries={[initialPath]}>
             <AppRoutes />
           </MemoryRouter>
@@ -89,7 +90,7 @@ describe("Domain Detail Analytics View", () => {
         const url = String(input);
         requestedUrls.push(url);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.endsWith("/domains/1")) {
           return jsonResponse(makeDomain());
@@ -148,7 +149,7 @@ describe("Domain Detail Analytics View", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.endsWith("/domains/9")) {
           return jsonResponse(
@@ -183,7 +184,7 @@ describe("Domain Detail Analytics View", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         return jsonResponse(
           { code: "DOMAIN_NOT_FOUND", detail: "Domain not found." },
@@ -223,7 +224,7 @@ describe("Domain Detail Analytics View", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.endsWith("/domains/1")) {
           return jsonResponse(makeDomain());

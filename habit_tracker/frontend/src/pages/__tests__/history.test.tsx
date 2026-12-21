@@ -12,7 +12,8 @@ import type {
   DayTaskView,
   DomainResultResponse,
 } from "../../api/types";
-import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { getLocalToday, shiftLocalDate } from "../../utils/date";
 
@@ -24,13 +25,13 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function renderHistoryApp(initialEntries: string[] = ["/history"]) {
-  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-history-token");
   window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
+  const authClient = createMockSupabaseAuth(makeMockSession("valid-history-token"));
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
+        <AuthProvider authClient={authClient}>
           <MemoryRouter initialEntries={initialEntries}>
             <AppRoutes />
           </MemoryRouter>
@@ -61,7 +62,7 @@ describe("History View", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         const dayMatch = url.match(/\/days\/(\d{4}-\d{2}-\d{2})$/);
         if (dayMatch) {
@@ -126,7 +127,7 @@ describe("History View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.endsWith(`/days/${pastDate}`) && method === "GET") {
           const payload: DayDetailResponse = {
@@ -308,7 +309,7 @@ describe("History View", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.endsWith(`/days/${pastDate}`)) {
           return jsonResponse({
@@ -394,7 +395,7 @@ describe("History View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.endsWith(`/days/${pastDate}`) && method === "GET") {
           return jsonResponse({

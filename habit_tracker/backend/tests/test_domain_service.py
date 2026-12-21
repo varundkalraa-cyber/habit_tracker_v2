@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+import uuid
 
 import pytest
 from sqlalchemy import select
@@ -6,7 +7,7 @@ from sqlalchemy import select
 from app.config import get_today
 from app.models.daily_logs import DailyLog
 from app.models.tasks import Task
-from app.services.auth_service import register_user
+from app.services.auth_service import VerifiedSupabaseClaims, get_or_provision_user
 from app.services.domain_service import (
     archive_domain,
     create_domain,
@@ -30,12 +31,26 @@ from app.services.exceptions import (
 
 @pytest.fixture()
 def alice(db_session):
-    return register_user(db_session, "alice", "password-alice-1")
+    return get_or_provision_user(
+        db_session,
+        VerifiedSupabaseClaims(
+            supabase_user_id=uuid.uuid4(),
+            email="alice@example.com",
+            display_name="Alice",
+        ),
+    )
 
 
 @pytest.fixture()
 def bob(db_session):
-    return register_user(db_session, "bob", "password-bob-1")
+    return get_or_provision_user(
+        db_session,
+        VerifiedSupabaseClaims(
+            supabase_user_id=uuid.uuid4(),
+            email="bob@example.com",
+            display_name="Bob",
+        ),
+    )
 
 
 def test_create_domain_trims_name_and_persists_defaults(db_session, alice):

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
 import type { DomainResponse, TaskResponse } from "../../api/types";
 import { ONBOARDING_SEEN_STORAGE_KEY } from "../../components/onboarding/OnboardingModal";
-import { AUTH_TOKEN_STORAGE_KEY, AuthProvider } from "../../context/AuthContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -44,13 +45,13 @@ function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
 }
 
 function renderDomainsApp(initialEntries: string[] = ["/domains"]) {
-  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "valid-domains-token");
   window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
   const queryClient = createQueryClient();
+  const authClient = createMockSupabaseAuth(makeMockSession("valid-domains-token"));
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
+        <AuthProvider authClient={authClient}>
           <MemoryRouter initialEntries={initialEntries}>
             <AppRoutes />
           </MemoryRouter>
@@ -106,7 +107,7 @@ describe("Manage Domains & Tasks View", () => {
         const url = String(input);
         requestedUrls.push(url);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains/1/analytics")) {
           return jsonResponse({
@@ -196,7 +197,7 @@ describe("Manage Domains & Tasks View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains") && method === "GET") {
           return jsonResponse(domains);
@@ -302,7 +303,7 @@ describe("Manage Domains & Tasks View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains?include_archived=true") && method === "GET") {
           return jsonResponse(domains);
@@ -390,7 +391,7 @@ describe("Manage Domains & Tasks View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains") && method === "GET") {
           return jsonResponse(domains);
@@ -472,7 +473,7 @@ describe("Manage Domains & Tasks View", () => {
         const method = init?.method ?? "GET";
         requestedUrls.push(`${method} ${url}`);
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains/1/tasks?include_archived=true") && method === "GET") {
           return jsonResponse(tasks);
@@ -624,7 +625,7 @@ describe("Manage Domains & Tasks View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains?include_archived=true") && method === "GET") {
           return jsonResponse([activeDomain, archivedDomain]);
@@ -708,7 +709,7 @@ describe("Manage Domains & Tasks View", () => {
         const url = String(input);
         const method = init?.method ?? "GET";
         if (url.endsWith("/auth/me")) {
-          return jsonResponse({ user_id: 1, username: "varun" });
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
         }
         if (url.includes("/domains?include_archived=true") && method === "GET") {
           return jsonResponse(domains);

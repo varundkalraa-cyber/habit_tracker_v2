@@ -17,6 +17,11 @@ __pycache__/
 # Database
 *.db
 
+# Environment files
+.env
+.env.*
+!.env.example
+
 # Frontend
 node_modules/
 dist/
