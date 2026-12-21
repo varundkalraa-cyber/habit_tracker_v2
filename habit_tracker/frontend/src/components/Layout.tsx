@@ -2,7 +2,7 @@ import { CalendarDays, CheckSquare, HelpCircle, Layers, Moon, Sun } from "lucide
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
-import { InstallAppButton } from "./InstallAppButton";
+import { InstallAppBanner, InstallAppButton } from "./InstallAppButton";
 import { Button } from "./ui";
 
 const NAV_ITEMS = [
@@ -86,6 +86,7 @@ export function Layout({ headerRight, onOpenGuide }: LayoutProps) {
 
       {/* Main Content */}
       <main className="mx-auto max-w-5xl px-4 pt-6 pb-24 md:pb-10">
+        <InstallAppBanner className="mb-5" />
         <Outlet />
       </main>
 

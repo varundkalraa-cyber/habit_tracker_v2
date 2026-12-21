@@ -2,6 +2,7 @@ import { LogIn, Moon, Sun, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
+import { InstallAppBanner, InstallAppButton } from "../components/InstallAppButton";
 import { Banner, Button, Card } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -120,19 +121,24 @@ export function AuthPage() {
             Daily discipline, streaks, and MVD recovery
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={toggleTheme}
-          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-        >
-          {theme === "dark" ? (
-            <Sun className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <Moon className="h-4 w-4" aria-hidden="true" />
-          )}
-        </Button>
+        <div className="flex items-center gap-2">
+          <InstallAppButton />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            )}
+          </Button>
+        </div>
       </div>
+
+      <InstallAppBanner className="mb-4 w-full max-w-md" />
 
       <Card className="w-full max-w-md p-6">
         <div
