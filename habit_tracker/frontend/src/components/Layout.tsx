@@ -27,9 +27,14 @@ export function Layout({ headerRight, onOpenGuide }: LayoutProps) {
           <div className="flex items-center gap-6">
             <NavLink
               to="/"
-              className="text-base font-bold tracking-tight text-slate-900 dark:text-white"
+              className="inline-flex items-center gap-2 text-base font-bold tracking-tight text-slate-900 dark:text-white"
             >
-              HabitTracker
+              <img
+                src="/icons/favicon.png"
+                alt=""
+                className="h-7 w-7 rounded-md object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+              />
+              <span>HabitTracker</span>
             </NavLink>
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">

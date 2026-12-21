@@ -113,13 +113,20 @@ export function AuthPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="mb-6 flex w-full max-w-md items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            HabitTracker
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Daily discipline, streaks, and MVD recovery
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src="/icons/icon-192.png"
+            alt=""
+            className="h-10 w-10 rounded-lg object-cover ring-1 ring-slate-300 dark:ring-slate-700"
+          />
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              HabitTracker
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Daily discipline, streaks, and MVD recovery
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <InstallAppButton />

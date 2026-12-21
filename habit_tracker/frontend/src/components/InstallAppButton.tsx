@@ -1,4 +1,4 @@
-import { Download, MoreVertical, Share, Smartphone, X } from "lucide-react";
+import { Download, MoreVertical, Share, X } from "lucide-react";
 import { useEffect, useSyncExternalStore, useState } from "react";
 import { Button } from "./ui";
 
@@ -15,16 +15,25 @@ interface PwaStoreState {
   isBannerDismissed: boolean;
 }
 
+const INSTALLED_DISPLAY_MODES = [
+  "(display-mode: standalone)",
+  "(display-mode: minimal-ui)",
+  "(display-mode: fullscreen)",
+  "(display-mode: window-controls-overlay)",
+] as const;
+
 function detectStandalone(): boolean {
   if (typeof window === "undefined") {
     return false;
   }
   const nav = window.navigator as Navigator & { standalone?: boolean };
-  return (
-    nav.standalone === true ||
-    (typeof window.matchMedia === "function" &&
-      window.matchMedia("(display-mode: standalone)").matches)
-  );
+  if (nav.standalone === true) {
+    return true;
+  }
+  if (typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return INSTALLED_DISPLAY_MODES.some((query) => window.matchMedia(query).matches);
 }
 
 function readDismissedFromStorage(): boolean {
@@ -181,11 +190,29 @@ export function InstallAppBanner({ className = "" }: { className?: string }) {
   const [showManualHint, setShowManualHint] = useState(false);
 
   useEffect(() => {
-    const currentStandalone = detectStandalone();
-    if (currentStandalone !== state.isInstalled) {
-      state = { ...state, isInstalled: currentStandalone };
-      emitChange();
+    const syncStandalone = () => {
+      const currentStandalone = detectStandalone();
+      if (currentStandalone !== state.isInstalled) {
+        state = { ...state, isInstalled: currentStandalone };
+        emitChange();
+      }
+    };
+
+    syncStandalone();
+
+    if (typeof window.matchMedia !== "function") {
+      return;
     }
+
+    const mediaQueries = INSTALLED_DISPLAY_MODES.map((query) => window.matchMedia(query));
+    for (const mq of mediaQueries) {
+      mq.addEventListener?.("change", syncStandalone);
+    }
+    return () => {
+      for (const mq of mediaQueries) {
+        mq.removeEventListener?.("change", syncStandalone);
+      }
+    };
   }, []);
 
   if (isInstalled || isBannerDismissed) {
@@ -206,9 +233,11 @@ export function InstallAppBanner({ className = "" }: { className?: string }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950">
-            <Smartphone className="h-5 w-5" aria-hidden="true" />
-          </div>
+          <img
+            src="/icons/icon-192.png"
+            alt=""
+            className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-emerald-500/30"
+          />
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-white">
               Install HabitTracker App
