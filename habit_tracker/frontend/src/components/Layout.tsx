@@ -2,6 +2,7 @@ import { CalendarDays, CheckSquare, HelpCircle, Layers, Moon, Sun } from "lucide
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
+import { InstallAppButton } from "./InstallAppButton";
 import { Button } from "./ui";
 
 const NAV_ITEMS = [
@@ -53,6 +54,7 @@ export function Layout({ headerRight, onOpenGuide }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            <InstallAppButton />
             {onOpenGuide ? (
               <Button
                 variant="ghost"
@@ -90,7 +92,7 @@ export function Layout({ headerRight, onOpenGuide }: LayoutProps) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-sm md:hidden dark:border-slate-800 dark:bg-slate-950/95"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden dark:border-slate-800 dark:bg-slate-950/95"
       >
         <div className="grid grid-cols-3">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
