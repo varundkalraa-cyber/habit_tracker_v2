@@ -65,8 +65,8 @@ class Domain(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "minimum >= 1",
-            name="ck_domain_minimum_positive"
+            "minimum >= 0 AND (NOT is_primary OR minimum >= 1)",
+            name="ck_domain_minimum_valid"
         ),
         CheckConstraint(
             "length(trim(domain_name)) > 0",

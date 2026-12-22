@@ -81,7 +81,7 @@ const GUIDE_STEPS: GuideStep[] = [
       </div>
     ),
     takeaways: [
-      "Every Domain sets a daily Minimum — the number of completed active Tasks required for a WIN.",
+      "Primary Domains require a daily Minimum of at least 1 Task; Secondary Domains allow 0 if you don't need a task every day.",
       "Primary Domains (capped at 3 active) appear first on Today and History; Secondary Domains sit right below.",
       "Archiving a Domain keeps its history intact and frees its name for reuse.",
     ],

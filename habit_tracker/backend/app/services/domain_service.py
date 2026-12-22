@@ -48,11 +48,17 @@ def _validate_domain_description(description: str | None) -> str | None:
     return description
 
 
-def _validate_minimum(minimum: int | None) -> int:
-    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 1:
+def _validate_minimum(minimum: int | None, *, is_primary: bool = False) -> int:
+    min_allowed = 1 if is_primary else 0
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < min_allowed:
+        if is_primary:
+            raise DomainValidationError(
+                "INVALID_MINIMUM",
+                "Primary Domain minimum must be an integer greater than or equal to 1.",
+            )
         raise DomainValidationError(
             "INVALID_MINIMUM",
-            "Domain minimum must be an integer greater than or equal to 1.",
+            "Secondary Domain minimum must be an integer greater than or equal to 0.",
         )
     return minimum
 
@@ -108,7 +114,7 @@ def create_domain(
     is_primary: bool = False,
 ) -> Domain:
     trimmed_name = _validate_domain_name(domain_name)
-    validated_minimum = _validate_minimum(minimum)
+    validated_minimum = _validate_minimum(minimum, is_primary=is_primary)
     validated_description = _validate_domain_description(description)
 
     _ensure_no_active_domain_name_conflict(session, user_id, trimmed_name)
@@ -210,7 +216,9 @@ def update_domain(
         domain.is_primary = is_primary
 
     if minimum is not _UNSET:
-        domain.minimum = _validate_minimum(minimum)
+        domain.minimum = _validate_minimum(minimum, is_primary=domain.is_primary)
+    elif is_primary is True:
+        _validate_minimum(domain.minimum, is_primary=True)
 
     try:
         session.commit()

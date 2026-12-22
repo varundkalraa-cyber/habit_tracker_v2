@@ -85,16 +85,26 @@ def test_null_minimum_rejected(db_session):
     db_session.rollback()
 
 
-def test_zero_minimum_rejected(db_session):
+def test_zero_minimum_rejected_for_primary_and_allowed_for_secondary(db_session):
     user = create_test_user(db_session)
 
-    domain = Domain(
-        domain_name="Zero Minimum",
+    secondary = Domain(
+        domain_name="Secondary Zero Minimum",
+        is_primary=False,
         minimum=0,
         user_id=user.user_id,
     )
+    db_session.add(secondary)
+    db_session.commit()
+    assert secondary.minimum == 0
 
-    db_session.add(domain)
+    primary = Domain(
+        domain_name="Primary Zero Minimum",
+        is_primary=True,
+        minimum=0,
+        user_id=user.user_id,
+    )
+    db_session.add(primary)
 
     with pytest.raises(IntegrityError):
         db_session.commit()

@@ -87,15 +87,39 @@ def test_create_domain_rejects_invalid_domain_name(db_session, alice, bad_name):
 
 
 @pytest.mark.parametrize("bad_minimum", [0, -1, -10])
-def test_create_domain_rejects_non_positive_minimum(db_session, alice, bad_minimum):
+def test_create_primary_domain_rejects_non_positive_minimum(db_session, alice, bad_minimum):
     with pytest.raises(DomainValidationError) as exc_info:
         create_domain(
             db_session,
             user_id=alice.user_id,
             domain_name="Fitness",
             minimum=bad_minimum,
+            is_primary=True,
         )
 
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.code == "INVALID_MINIMUM"
+
+
+def test_create_secondary_domain_allows_zero_minimum_and_rejects_negative(db_session, alice):
+    domain = create_domain(
+        db_session,
+        user_id=alice.user_id,
+        domain_name="Optional Hobbies",
+        minimum=0,
+        is_primary=False,
+    )
+    assert domain.minimum == 0
+    assert domain.is_primary is False
+
+    with pytest.raises(DomainValidationError) as exc_info:
+        create_domain(
+            db_session,
+            user_id=alice.user_id,
+            domain_name="Invalid Negative",
+            minimum=-1,
+            is_primary=False,
+        )
     assert exc_info.value.status_code == 422
     assert exc_info.value.code == "INVALID_MINIMUM"
 

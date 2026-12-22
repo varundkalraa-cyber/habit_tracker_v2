@@ -242,7 +242,7 @@ def test_downgrade_and_reupgrade_cleanly(tmp_path):
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             user_row = conn.execute(text("SELECT user_id, username FROM users")).fetchone()
             row = conn.execute(text("SELECT domain_id, domain_name, is_active FROM domains")).fetchone()
-        assert version == "0005"
+        assert version == "0006"
         assert user_row == (1, "carol")
         assert row == (1, "Reading", 1)
 
@@ -326,7 +326,7 @@ def test_unstamped_pre_slice1_db_stamps_and_upgrades_cleanly(tmp_path):
                 text("SELECT domain_id, domain_name, is_active, minimum, user_id FROM domains ORDER BY domain_id")
             ).fetchall()
 
-        assert version == "0005"
+        assert version == "0006"
         assert users == [(1, "alice"), (2, "bob")]
         assert domains == [(1, "Coding", 1, 2, 1), (2, "Fitness", 1, 1, 2)]
 

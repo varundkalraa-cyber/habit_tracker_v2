@@ -100,7 +100,7 @@ def test_create_domain_returns_201_with_trimmed_name_and_defaults(client, alice)
         {"domain_name": "   ", "minimum": 1},
         {"domain_name": "", "minimum": 1},
         {"domain_name": "a" * 101, "minimum": 1},
-        {"domain_name": "Coding", "minimum": 0},
+        {"domain_name": "Coding", "is_primary": True, "minimum": 0},
         {"domain_name": "Coding", "minimum": -1},
         {"domain_name": "Coding", "minimum": 1, "description": "x" * 256},
     ],
@@ -108,6 +108,27 @@ def test_create_domain_returns_201_with_trimmed_name_and_defaults(client, alice)
 def test_create_domain_invalid_input_returns_422(client, alice, payload):
     response = client.post("/domains", headers=alice["headers"], json=payload)
     assert response.status_code == 422
+
+
+def test_create_secondary_domain_allows_zero_minimum(client, alice):
+    response = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Optional Reading", "is_primary": False, "minimum": 0},
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["is_primary"] is False
+    assert body["minimum"] == 0
+
+    # Promoting to Primary without raising minimum >= 1 is rejected
+    promote = client.patch(
+        f"/domains/{body['domain_id']}",
+        headers=alice["headers"],
+        json={"is_primary": True},
+    )
+    assert promote.status_code == 422
+    assert promote.json()["code"] == "INVALID_MINIMUM"
 
 
 def test_create_domain_duplicate_active_name_returns_409(client, alice, bob):

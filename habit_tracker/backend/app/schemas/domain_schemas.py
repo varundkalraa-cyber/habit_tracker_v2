@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class DomainCreate(BaseModel):
     domain_name: str
     description: str | None = Field(default=None, max_length=255)
     is_primary: bool = False
-    minimum: int = Field(..., ge=1)
+    minimum: int = Field(..., ge=0)
 
     @field_validator("domain_name")
     @classmethod
@@ -19,12 +19,18 @@ class DomainCreate(BaseModel):
             raise ValueError("Domain name must be at most 100 characters.")
         return trimmed
 
+    @model_validator(mode="after")
+    def validate_minimum_for_tier(self) -> "DomainCreate":
+        if self.is_primary and self.minimum < 1:
+            raise ValueError("Primary Domain minimum must be at least 1.")
+        return self
+
 
 class DomainUpdate(BaseModel):
     domain_name: str | None = None
     description: str | None = Field(default=None, max_length=255)
     is_primary: bool | None = None
-    minimum: int | None = Field(default=None, ge=1)
+    minimum: int | None = Field(default=None, ge=0)
 
     @field_validator("domain_name")
     @classmethod
@@ -37,6 +43,12 @@ class DomainUpdate(BaseModel):
         if len(trimmed) > 100:
             raise ValueError("Domain name must be at most 100 characters.")
         return trimmed
+
+    @model_validator(mode="after")
+    def validate_minimum_for_tier(self) -> "DomainUpdate":
+        if self.is_primary is True and self.minimum is not None and self.minimum < 1:
+            raise ValueError("Primary Domain minimum must be at least 1.")
+        return self
 
 
 class DomainResponse(BaseModel):

@@ -65,9 +65,14 @@ export function DomainFormModal({
       return;
     }
 
+    const minAllowed = isPrimary ? 1 : 0;
     const parsedMinimum = Number(minimum);
-    if (!Number.isInteger(parsedMinimum) || parsedMinimum < 1) {
-      setLocalError("Daily minimum must be a whole number of at least 1.");
+    if (!Number.isInteger(parsedMinimum) || parsedMinimum < minAllowed) {
+      setLocalError(
+        isPrimary
+          ? "Daily minimum must be a whole number of at least 1 for Primary Domains."
+          : "Daily minimum must be a whole number of at least 0 for Secondary Domains."
+      );
       return;
     }
 
@@ -155,12 +160,17 @@ export function DomainFormModal({
             id="domain-minimum"
             name="minimum"
             type="number"
-            min={1}
+            min={isPrimary ? 1 : 0}
             step={1}
             value={minimum}
             onChange={(event) => setMinimum(event.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {isPrimary
+              ? "Primary Domains require at least 1 daily task."
+              : "Secondary Domains can be set to 0 if you don't need a daily task."}
+          </p>
         </div>
 
         <div className="space-y-1.5">
@@ -175,7 +185,13 @@ export function DomainFormModal({
               type="checkbox"
               checked={isPrimary}
               disabled={isPrimaryLimitReached}
-              onChange={(event) => setIsPrimary(event.target.checked)}
+              onChange={(event) => {
+                const nextPrimary = event.target.checked;
+                setIsPrimary(nextPrimary);
+                if (nextPrimary && Number(minimum) < 1) {
+                  setMinimum("1");
+                }
+              }}
               className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
             />
             Primary Domain
