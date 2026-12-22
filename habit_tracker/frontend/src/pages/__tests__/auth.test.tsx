@@ -55,7 +55,28 @@ describe("Supabase Auth: Email + Password, Google OAuth, Session Sync & 401 Reco
       if (url.includes("/dashboard")) {
         return jsonResponse({
           as_of: "2026-03-10",
-          primary_domains: [],
+          primary_domains: [
+            {
+              domain_id: 1,
+              domain_name: "Coding",
+              description: null,
+              is_primary: true,
+              minimum: 1,
+              graded_today: false,
+              today_status: null,
+              today_mvd_reason: null,
+              analytics: {
+                domain_id: 1,
+                current_streak: 0,
+                evaluation_cutoff: "2026-03-09",
+                weekly_misses: 0,
+                weekly_mvd: 0,
+                weekly_mvd_remaining: 2,
+                consecutive_mvd_warning: false,
+                window_reset_warning: false,
+              },
+            },
+          ],
           secondary_domains: [],
         });
       }

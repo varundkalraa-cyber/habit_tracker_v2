@@ -231,15 +231,16 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
             domains: [],
           } satisfies DayDetailResponse);
         }
+        if (url.startsWith("/api/domains")) {
+          return jsonResponse([]);
+        }
         throw new Error(`Unexpected fetch: ${url}`);
       })
     );
 
     renderTodayApp(["/"]);
 
-    expect(await screen.findByText(/no active domains yet/i)).toBeInTheDocument();
-    const manageLink = screen.getByRole("link", { name: /manage domains/i });
-    expect(manageLink).toHaveAttribute("href", "/domains");
+    expect(await screen.findByRole("heading", { name: "Manage Domains" })).toBeInTheDocument();
   });
 
   it("displays streak, weekly misses/MVDs, remaining Weekly MVD Limit, warning banners, progress, MVD pills, status badge, and saved mvd_reason", async () => {

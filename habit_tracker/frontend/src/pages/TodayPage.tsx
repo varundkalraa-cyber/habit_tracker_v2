@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Calendar, Layers } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Calendar } from "lucide-react";
+import { Navigate } from "react-router-dom";
 import { formatApiErrorBanner } from "../api/errors";
 import { queryKeys } from "../api/queryKeys";
 import { fetchDashboard, fetchDay } from "../api/tracking";
@@ -70,6 +70,11 @@ export function TodayPage() {
     "Failed to load today's dashboard and check-in data."
   );
 
+  // Send users without active Domains straight to the Domains page to set up first.
+  if (dashboardQuery.isSuccess && !hasActiveDomains && !loadError) {
+    return <Navigate to="/domains" replace />;
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -103,27 +108,6 @@ export function TodayPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Loading today&apos;s Domains...
           </p>
-        </Card>
-      ) : !hasActiveDomains && !loadError ? (
-        <Card className="space-y-3 text-center py-8">
-          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-            <Layers className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            No active Domains yet
-          </h2>
-          <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-slate-400">
-            Create your first Primary or Secondary Domain and add Tasks to start tracking daily
-            progress.
-          </p>
-          <div className="pt-1">
-            <Link
-              to="/domains"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-500"
-            >
-              Manage Domains
-            </Link>
-          </div>
         </Card>
       ) : !dayQuery.isError && dayQuery.data ? (
         <div className="space-y-6">

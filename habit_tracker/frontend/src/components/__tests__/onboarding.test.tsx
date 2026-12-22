@@ -5,8 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes, createQueryClient } from "../../App";
 import { AuthProvider } from "../../context/AuthContext";
-import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ThemeProvider } from "../../context/ThemeContext";
+import { createMockSupabaseAuth, makeMockSession } from "../../test/supabaseMock";
 import { ONBOARDING_SEEN_STORAGE_KEY } from "../onboarding/OnboardingModal";
 
 function renderAppWithOnboarding(initialEntries: string[] = ["/"]) {
@@ -25,13 +25,19 @@ function renderAppWithOnboarding(initialEntries: string[] = ["/"]) {
   );
 }
 
-describe("Interactive New-User Onboarding Cards", () => {
+describe("Interactive Alexander Onboarding Guide", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/domains")) {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         if (url.includes("/dashboard")) {
           return new Response(
             JSON.stringify({
@@ -67,38 +73,58 @@ describe("Interactive New-User Onboarding Cards", () => {
     vi.unstubAllGlobals();
   });
 
-  it("auto-opens once for new authenticated users, supports 4-step navigation via Next/Back/dots, persists dismissal on Done, and reopens via Guide button", async () => {
+  it("auto-opens Alexander's 6-step Guide for new users, explains per-domain streaks & MVD rules, persists dismissal, and reopens via Guide button", async () => {
     const user = userEvent.setup();
     renderAppWithOnboarding(["/"]);
 
     // Auto-opens on Step 1
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(within(dialog).getByRole("heading", { name: "Welcome & Domains" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Carve Your Domains" })).toBeInTheDocument();
     expect(within(dialog).getByText(/3 primary domains/i)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /^back$/i })).toBeDisabled();
 
     // Next -> Step 2
     await user.click(within(dialog).getByRole("button", { name: /^next$/i }));
-    expect(within(dialog).getByRole("heading", { name: "Tasks & Daily Logs" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Log First, Grade When Ready" })
+    ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /^back$/i })).toBeEnabled();
 
     // Back -> Step 1
     await user.click(within(dialog).getByRole("button", { name: /^back$/i }));
-    expect(within(dialog).getByRole("heading", { name: "Welcome & Domains" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Carve Your Domains" })).toBeInTheDocument();
 
-    // Clickable step indicator dot -> Step 3
-    await user.click(within(dialog).getByRole("button", { name: /step 3: grading & streaks/i }));
-    expect(within(dialog).getByRole("heading", { name: "Grading & Streaks" })).toBeInTheDocument();
+    // Clickable step indicator -> Step 3 (Per-Domain Streaks)
+    await user.click(
+      within(dialog).getByRole("button", { name: /step 3: streaks are per-domain, not global/i })
+    );
+    expect(
+      within(dialog).getByRole("heading", { name: "Streaks Are Per-Domain, Not Global" })
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/not shared across all domains/i)).toBeInTheDocument();
 
-    // Next -> Step 4 (MVD)
+    // Next -> Step 4 (Pause vs Reset)
     await user.click(within(dialog).getByRole("button", { name: /^next$/i }));
     expect(
-      within(dialog).getByRole("heading", { name: "MVD (Minimum Viable Day)" })
+      within(dialog).getByRole("heading", { name: "How Streaks Pause vs. Reset" })
     ).toBeInTheDocument();
 
-    // Done closes dialog and persists localStorage key
-    await user.click(within(dialog).getByRole("button", { name: /^done$/i }));
+    // Next -> Step 5 (MVD)
+    await user.click(within(dialog).getByRole("button", { name: /^next$/i }));
+    expect(
+      within(dialog).getByRole("heading", { name: "MVD: Minimum Viable Day" })
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 \/ week max/i)).toBeInTheDocument();
+
+    // Next -> Step 6 (Daily Ritual)
+    await user.click(within(dialog).getByRole("button", { name: /^next$/i }));
+    expect(
+      within(dialog).getByRole("heading", { name: "Your Daily Sculpting Ritual" })
+    ).toBeInTheDocument();
+
+    // Start Sculpting closes dialog and persists localStorage key
+    await user.click(within(dialog).getByRole("button", { name: /start sculpting/i }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(window.localStorage.getItem(ONBOARDING_SEEN_STORAGE_KEY)).toBe("true");
 
@@ -106,7 +132,7 @@ describe("Interactive New-User Onboarding Cards", () => {
     await user.click(screen.getByRole("button", { name: /open guide/i }));
     const reopenedDialog = await screen.findByRole("dialog");
     expect(
-      within(reopenedDialog).getByRole("heading", { name: "Welcome & Domains" })
+      within(reopenedDialog).getByRole("heading", { name: "Carve Your Domains" })
     ).toBeInTheDocument();
 
     // Skip closes it cleanly
@@ -114,11 +140,11 @@ describe("Interactive New-User Onboarding Cards", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("does not auto-open when onboarding has already been seen", async () => {
+  it("does not auto-open when onboarding has already been seen and redirects zero-domain users to Domains", async () => {
     window.localStorage.setItem(ONBOARDING_SEEN_STORAGE_KEY, "true");
     renderAppWithOnboarding(["/"]);
 
-    await screen.findByRole("heading", { name: "Today" });
+    await screen.findByRole("heading", { name: "Manage Domains" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
