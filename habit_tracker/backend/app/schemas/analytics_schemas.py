@@ -25,6 +25,7 @@ class DayTaskView(BaseModel):
     description: str
     is_mvd: bool
     is_active: bool
+    is_recurring: bool = True
     completed: bool | None
     feedback: str | None
 

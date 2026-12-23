@@ -15,6 +15,10 @@ export interface SupabaseAuthAdapter {
     data: { session: Session | null };
     error: AuthError | null;
   }>;
+  refreshSession?: () => Promise<{
+    data: { session: Session | null };
+    error: AuthError | null;
+  }>;
   onAuthStateChange: (
     callback: (event: AuthChangeEvent, session: Session | null) => void
   ) => {

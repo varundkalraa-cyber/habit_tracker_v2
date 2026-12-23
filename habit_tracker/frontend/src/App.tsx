@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { ApiError } from "./api/client";
 import { Layout } from "./components/Layout";
 import {
   ONBOARDING_SEEN_STORAGE_KEY,
@@ -135,7 +136,24 @@ export function AppRoutes() {
   );
 }
 
-const defaultQueryClient = createQueryClient();
+const defaultQueryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (failureCount, error) => {
+        if (failureCount >= 2) {
+          return false;
+        }
+        // Automatically retry transient Render cold-start 502/503/504 or network errors.
+        if (error instanceof ApiError) {
+          return error.status === 502 || error.status === 503 || error.status === 504;
+        }
+        return error instanceof TypeError;
+      },
+      retryDelay: (attemptIndex) => Math.min(2500 * (attemptIndex + 1), 6000),
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 export function App() {
   return (

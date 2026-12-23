@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 class TaskCreate(BaseModel):
     description: str
     is_mvd: bool = False
+    is_recurring: bool = True
     active_from: date | None = None
 
     @field_validator("description")
@@ -23,6 +24,7 @@ class TaskUpdate(BaseModel):
     description: str | None = None
     is_mvd: bool | None = None
     is_active: bool | None = None
+    is_recurring: bool | None = None
 
     @field_validator("description")
     @classmethod
@@ -42,6 +44,7 @@ class TaskResponse(BaseModel):
     description: str
     is_mvd: bool
     is_active: bool
+    is_recurring: bool
     active_from: date | None
     created_at: datetime
     domain_id: int

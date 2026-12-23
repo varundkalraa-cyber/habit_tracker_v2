@@ -73,6 +73,7 @@ export interface DomainResponse {
 export interface TaskCreate {
   description: string;
   is_mvd?: boolean;
+  is_recurring?: boolean;
   active_from?: string | null;
 }
 
@@ -80,6 +81,7 @@ export interface TaskUpdate {
   description?: string;
   is_mvd?: boolean;
   is_active?: boolean;
+  is_recurring?: boolean;
 }
 
 export interface TaskResponse {
@@ -87,6 +89,7 @@ export interface TaskResponse {
   description: string;
   is_mvd: boolean;
   is_active: boolean;
+  is_recurring?: boolean;
   active_from?: string | null;
   created_at: string;
   domain_id: number;
@@ -157,6 +160,7 @@ export interface DayTaskView {
   description: string;
   is_mvd: boolean;
   is_active: boolean;
+  is_recurring?: boolean;
   completed: boolean | null;
   feedback: string | null;
 }

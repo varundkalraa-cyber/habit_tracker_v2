@@ -119,6 +119,7 @@ def create_task(
         domain_id=domain_id,
         description=payload.description,
         is_mvd=payload.is_mvd,
+        is_recurring=payload.is_recurring,
         active_from=payload.active_from,
     )
 

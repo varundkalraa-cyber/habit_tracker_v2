@@ -461,6 +461,7 @@ describe("History View", () => {
     expect(createdPayload).toEqual({
       description: "Backfilled code review",
       is_mvd: true,
+      is_recurring: true,
       active_from: pastDate,
     });
   });

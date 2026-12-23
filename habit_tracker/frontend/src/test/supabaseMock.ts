@@ -37,6 +37,7 @@ export function makeMockAuthError(message: string, status = 400): AuthError {
 
 export interface MockSupabaseAuth extends SupabaseAuthAdapter {
   getSession: ReturnType<typeof vi.fn<SupabaseAuthAdapter["getSession"]>>;
+  refreshSession: ReturnType<typeof vi.fn<NonNullable<SupabaseAuthAdapter["refreshSession"]>>>;
   onAuthStateChange: ReturnType<typeof vi.fn<SupabaseAuthAdapter["onAuthStateChange"]>>;
   signInWithPassword: ReturnType<typeof vi.fn<SupabaseAuthAdapter["signInWithPassword"]>>;
   signUp: ReturnType<typeof vi.fn<SupabaseAuthAdapter["signUp"]>>;
@@ -59,6 +60,11 @@ export function createMockSupabaseAuth(initialSession: Session | null = null): M
   const getSession = vi.fn<SupabaseAuthAdapter["getSession"]>(async () => ({
     data: { session: currentSession },
     error: null,
+  }));
+
+  const refreshSession = vi.fn<NonNullable<SupabaseAuthAdapter["refreshSession"]>>(async () => ({
+    data: { session: null },
+    error: makeMockAuthError("Refresh token expired", 401),
   }));
 
   const onAuthStateChange = vi.fn<SupabaseAuthAdapter["onAuthStateChange"]>((callback) => {
@@ -105,6 +111,7 @@ export function createMockSupabaseAuth(initialSession: Session | null = null): M
 
   return {
     getSession,
+    refreshSession,
     onAuthStateChange,
     signInWithPassword,
     signUp,

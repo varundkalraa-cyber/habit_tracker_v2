@@ -298,12 +298,20 @@ def task_effective_date(task: Task) -> date:
     return task.active_from if task.active_from is not None else task.created_at.date()
 
 
+def task_applies_to_date(task: Task, target_date: date) -> bool:
+    effective_date = task_effective_date(task)
+    if task.is_recurring:
+        return effective_date <= target_date
+    return effective_date == target_date
+
+
 def create_task(
     session: Session,
     user_id: int,
     domain_id: int,
     description: str,
     is_mvd: bool = False,
+    is_recurring: bool = True,
     active_from: date | None = None,
 ) -> Task:
     domain = get_domain(session, user_id=user_id, domain_id=domain_id)
@@ -329,6 +337,7 @@ def create_task(
         description=trimmed_description,
         is_mvd=is_mvd,
         is_active=True,
+        is_recurring=is_recurring,
         active_from=effective_active_from,
     )
     session.add(task)
@@ -378,6 +387,7 @@ def update_task(
     description: Any = _UNSET,
     is_mvd: Any = _UNSET,
     is_active: Any = _UNSET,
+    is_recurring: Any = _UNSET,
 ) -> Task:
     task = get_task(session, user_id=user_id, task_id=task_id)
     domain = get_domain(session, user_id=user_id, domain_id=task.domain_id)
@@ -405,6 +415,14 @@ def update_task(
                 "is_active must be a boolean.",
             )
         task.is_active = is_active
+
+    if is_recurring is not _UNSET:
+        if not isinstance(is_recurring, bool):
+            raise DomainValidationError(
+                "INVALID_IS_RECURRING",
+                "is_recurring must be a boolean.",
+            )
+        task.is_recurring = is_recurring
 
     session.commit()
     session.refresh(task)

@@ -538,3 +538,49 @@ def test_create_task_route_rejects_future_active_from(client, alice):
     )
     assert resp.status_code == 422
     assert resp.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
+
+
+def test_one_off_task_appears_only_on_active_from_date_while_recurring_persists(client, alice):
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1, "is_primary": True},
+    ).json()
+    today = get_today()
+    yesterday = today - timedelta(days=1)
+
+    recurring = client.post(
+        f"/domains/{domain['domain_id']}/tasks",
+        headers=alice["headers"],
+        json={
+            "description": "Daily LeetCode",
+            "is_recurring": True,
+            "active_from": yesterday.isoformat(),
+        },
+    )
+    assert recurring.status_code == 201
+    assert recurring.json()["is_recurring"] is True
+
+    one_off = client.post(
+        f"/domains/{domain['domain_id']}/tasks",
+        headers=alice["headers"],
+        json={
+            "description": "Ship hotfix PR",
+            "is_recurring": False,
+            "active_from": yesterday.isoformat(),
+        },
+    )
+    assert one_off.status_code == 201
+    assert one_off.json()["is_recurring"] is False
+
+    # Yesterday shows both recurring and one-off tasks
+    yday_detail = client.get(f"/days/{yesterday.isoformat()}", headers=alice["headers"]).json()
+    yday_names = [t["description"] for t in yday_detail["domains"][0]["tasks"]]
+    assert "Daily LeetCode" in yday_names
+    assert "Ship hotfix PR" in yday_names
+
+    # Today shows only the recurring task — yesterday's one-off cleared automatically
+    today_detail = client.get(f"/days/{today.isoformat()}", headers=alice["headers"]).json()
+    today_names = [t["description"] for t in today_detail["domains"][0]["tasks"]]
+    assert "Daily LeetCode" in today_names
+    assert "Ship hotfix PR" not in today_names

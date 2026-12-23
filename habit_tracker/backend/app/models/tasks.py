@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import String, Boolean, Date, DateTime, ForeignKey, CheckConstraint
+from sqlalchemy import String, Boolean, Date, DateTime, ForeignKey, CheckConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -28,6 +28,13 @@ class Task(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
+        nullable=False
+    )
+
+    is_recurring: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=true(),
         nullable=False
     )
 

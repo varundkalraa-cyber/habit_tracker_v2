@@ -553,6 +553,7 @@ describe("Manage Domains & Tasks View", () => {
     expect(createdTaskPayload).toEqual({
       description: "Review PRs",
       is_mvd: true,
+      is_recurring: true,
     });
 
     // Edit an existing Task (description, is_mvd)
@@ -569,6 +570,7 @@ describe("Manage Domains & Tasks View", () => {
     expect(patchedTaskPayload).toEqual({
       description: "Write integration tests",
       is_mvd: true,
+      is_recurring: true,
       is_active: true,
     });
 
@@ -584,6 +586,7 @@ describe("Manage Domains & Tasks View", () => {
     expect(patchedTaskPayload).toEqual({
       description: "Old archived task",
       is_mvd: false,
+      is_recurring: true,
       is_active: true,
     });
     const reactivatedTaskRow = (await within(codingCard!).findByText("Old archived task")).closest("li");

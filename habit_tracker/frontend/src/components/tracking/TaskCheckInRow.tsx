@@ -64,6 +64,7 @@ export function TaskCheckInRow({
           </label>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {task.is_recurring === false ? <Badge variant="neutral">One-off</Badge> : null}
           {task.is_mvd ? <Badge variant="mvd">MVD</Badge> : null}
           {!task.is_active ? <Badge variant="inactive">Inactive</Badge> : null}
           {!disabled ? (

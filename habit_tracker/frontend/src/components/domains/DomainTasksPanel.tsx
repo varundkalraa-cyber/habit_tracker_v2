@@ -143,6 +143,7 @@ export function DomainTasksPanel({ domain }: DomainTasksPanelProps) {
                 <span className="text-sm text-slate-900 dark:text-slate-100">
                   {task.description}
                 </span>
+                {task.is_recurring === false ? <Badge variant="neutral">One-off</Badge> : null}
                 {task.is_mvd ? <Badge variant="mvd">MVD</Badge> : null}
                 {!task.is_active ? <Badge variant="inactive">Inactive</Badge> : null}
               </div>

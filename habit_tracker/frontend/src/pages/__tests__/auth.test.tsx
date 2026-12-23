@@ -394,7 +394,7 @@ describe("Supabase Auth: Email + Password, Google OAuth, Session Sync & 401 Reco
     expect(authClient.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves Supabase session on transient 5xx boot error without showing session-expired banner", async () => {
+  it("preserves Supabase session and keeps user in-app on transient 5xx boot error without bouncing to /login", async () => {
     const authClient = createMockSupabaseAuth(makeMockSession("still-valid-jwt"));
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ code: "UNKNOWN_ERROR", detail: "Service temporarily unavailable." }, 503)
@@ -402,7 +402,37 @@ describe("Supabase Auth: Email + Password, Google OAuth, Session Sync & 401 Reco
 
     renderApp(["/"], authClient);
 
-    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
+    expect(authClient.signOut).not.toHaveBeenCalled();
+    expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("attempts refreshSession() on 401 and stays logged in when refresh succeeds", async () => {
+    const authClient = createMockSupabaseAuth(makeMockSession("expired-jwt"));
+    authClient.refreshSession.mockResolvedValueOnce({
+      data: { session: makeMockSession("fresh-refreshed-jwt") },
+      error: null,
+    });
+
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ code: "TOKEN_EXPIRED", detail: "Access token has expired." }, 401)
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            user_id: 1,
+            email: "varun@example.com",
+            display_name: "Varun Refreshed",
+          },
+          200
+        )
+      );
+
+    renderApp(["/"], authClient);
+
+    expect(await screen.findByText("Varun Refreshed")).toBeInTheDocument();
+    expect(authClient.refreshSession).toHaveBeenCalledTimes(1);
     expect(authClient.signOut).not.toHaveBeenCalled();
     expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).not.toBeInTheDocument();
   });

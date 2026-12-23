@@ -16,7 +16,7 @@ from app.models.days import Day
 from app.models.domain_results import DomainResult
 from app.models.domains import Domain
 from app.models.tasks import Task
-from app.services.domain_service import task_effective_date
+from app.services.domain_service import task_applies_to_date
 from app.services.exceptions import (
     AppError,
     ConflictError,
@@ -286,7 +286,7 @@ def grade_domain_day(
         active_tasks = [
             t
             for t in all_active_tasks
-            if task_effective_date(t) <= target_date or t.task_id in log_map
+            if task_applies_to_date(t, target_date) or t.task_id in log_map
         ]
 
         trimmed_reason: str | None = None

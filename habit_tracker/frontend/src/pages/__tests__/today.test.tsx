@@ -184,6 +184,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
     renderTodayApp(["/"]);
 
     expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByText("Coding")).toBeInTheDocument();
     expect(requestedUrls).toContain(`GET /api/dashboard?as_of=${today}`);
     expect(requestedUrls).toContain(`GET /api/days/${today}`);
 
@@ -1160,6 +1161,7 @@ describe("Unified Today + Dashboard Check-In & Grading View", () => {
     expect(createdPayload).toEqual({
       description: "Refactor API client",
       is_mvd: false,
+      is_recurring: true,
       active_from: today,
     });
   });

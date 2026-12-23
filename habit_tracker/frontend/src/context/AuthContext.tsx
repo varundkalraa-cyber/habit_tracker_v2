@@ -1,3 +1,4 @@
+import type { Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -33,6 +34,24 @@ interface AuthContextValue {
   clearSessionNotice: () => void;
 }
 
+function buildProvisionalUserFromSession(session: Session): UserResponse {
+  const email = session.user?.email ?? "";
+  const metadata = session.user?.user_metadata as
+    | { full_name?: unknown; name?: unknown }
+    | undefined;
+  const rawName =
+    typeof metadata?.full_name === "string" && metadata.full_name.trim().length > 0
+      ? metadata.full_name.trim()
+      : typeof metadata?.name === "string" && metadata.name.trim().length > 0
+        ? metadata.name.trim()
+        : null;
+  return {
+    user_id: 0,
+    email,
+    display_name: rawName,
+  };
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export interface AuthProviderProps {
@@ -56,7 +75,7 @@ export function AuthProvider({ children, authClient }: AuthProviderProps) {
   const userRef = useRef<UserResponse | null>(null);
   const resolvedTokenRef = useRef<string | null>(null);
   const inFlightMeRef = useRef<{ token: string; promise: Promise<UserResponse> } | null>(null);
-  const signingOutForUnauthorizedRef = useRef<boolean>(false);
+  const handlingUnauthorizedRef = useRef<boolean>(false);
 
   tokenRef.current = token;
   userRef.current = user;
@@ -111,19 +130,41 @@ export function AuthProvider({ children, authClient }: AuthProviderProps) {
 
   const handleUnauthorized = useCallback(
     (_error: ApiError) => {
-      if (signingOutForUnauthorizedRef.current) {
+      if (handlingUnauthorizedRef.current) {
         return;
       }
-      signingOutForUnauthorizedRef.current = true;
-      clearLocalAuthState(SESSION_EXPIRED_MESSAGE);
-      void supabaseAuth
-        .signOut()
-        .catch(() => undefined)
-        .finally(() => {
-          signingOutForUnauthorizedRef.current = false;
-        });
+      handlingUnauthorizedRef.current = true;
+      const failedToken = tokenRef.current;
+
+      const finishSignOut = () => {
+        clearLocalAuthState(SESSION_EXPIRED_MESSAGE);
+        return supabaseAuth.signOut().catch(() => undefined);
+      };
+
+      const attemptRefresh = async () => {
+        if (supabaseAuth.refreshSession) {
+          try {
+            const { data, error } = await supabaseAuth.refreshSession();
+            const freshToken = data.session?.access_token ?? null;
+            if (!error && freshToken && freshToken !== failedToken) {
+              tokenRef.current = freshToken;
+              setToken(freshToken);
+              await syncUserForToken(freshToken);
+              await queryClient.invalidateQueries();
+              return;
+            }
+          } catch {
+            // Fall through to clean sign-out when refresh fails
+          }
+        }
+        await finishSignOut();
+      };
+
+      void attemptRefresh().finally(() => {
+        handlingUnauthorizedRef.current = false;
+      });
     },
-    [clearLocalAuthState, supabaseAuth]
+    [clearLocalAuthState, queryClient, supabaseAuth, syncUserForToken]
   );
 
   useEffect(() => {
@@ -157,7 +198,7 @@ export function AuthProvider({ children, authClient }: AuthProviderProps) {
       setToken(nextToken);
 
       if (event === "TOKEN_REFRESHED") {
-        if (userRef.current) {
+        if (userRef.current && userRef.current.user_id !== 0) {
           resolvedTokenRef.current = nextToken;
         } else {
           void syncUserForToken(nextToken).catch(() => undefined);
@@ -180,18 +221,33 @@ export function AuthProvider({ children, authClient }: AuthProviderProps) {
           setSessionNotice(error.message || "Authentication failed. Please sign in again.");
           return;
         }
-        const initialToken = data.session?.access_token ?? null;
-        if (!initialToken) {
+        const initialSession = data.session;
+        const initialToken = initialSession?.access_token ?? null;
+        if (!initialSession || !initialToken) {
           return;
         }
+
+        // Hydrate immediately from Supabase's cached session so cold-start
+        // wakeups on Render never trap the user on a blank boot screen or
+        // falsely bounce them to /login on transient 5xx/network errors.
+        tokenRef.current = initialToken;
+        setToken(initialToken);
+        if (!userRef.current) {
+          const provisionalUser = buildProvisionalUserFromSession(initialSession);
+          userRef.current = provisionalUser;
+          setUser(provisionalUser);
+        }
+        setIsBootstrapping(false);
+
         try {
           await syncUserForToken(initialToken);
         } catch (err: unknown) {
           if (cancelled) {
             return;
           }
-          // 401 is already handled by apiRequest's onUnauthorized callback.
-          // Preserve Supabase session on transient network / 5xx boot errors.
+          // 401 is handled by apiRequest's onUnauthorized callback (which tries
+          // refreshSession() first before signing out). Transient 5xx/network
+          // errors preserve the cached Supabase session.
           if (err instanceof ApiError && err.status === 401 && tokenRef.current !== null) {
             handleUnauthorized(err);
           }
