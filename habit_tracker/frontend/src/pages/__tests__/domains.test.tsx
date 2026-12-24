@@ -774,6 +774,84 @@ describe("Manage Domains & Tasks View", () => {
     expect(alert).toHaveTextContent(/primary domain limit reached/i);
     expect(alert).toHaveTextContent(/at most 3 active primary domains/i);
   });
+
+  it("hides Deactivate button and Active Task checkbox for one-off tasks", async () => {
+    const user = userEvent.setup();
+    const codingDomain = makeDomain({
+      domain_id: 1,
+      domain_name: "Coding",
+      is_primary: true,
+      minimum: 1,
+      is_active: true,
+    });
+    const tasks: TaskResponse[] = [
+      makeTask({
+        task_id: 10,
+        domain_id: 1,
+        description: "Daily LeetCode",
+        is_mvd: true,
+        is_active: true,
+        is_recurring: true,
+      }),
+      makeTask({
+        task_id: 11,
+        domain_id: 1,
+        description: "Submit expense report",
+        is_mvd: false,
+        is_active: true,
+        is_recurring: false,
+      }),
+    ];
+
+    let patchedTaskPayload: Record<string, unknown> | null = null;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/auth/me")) {
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
+        }
+        if (url.includes("/domains/1/tasks") && method === "GET") {
+          return jsonResponse(tasks);
+        }
+        if (url.endsWith("/tasks/11") && method === "PATCH") {
+          patchedTaskPayload = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          return jsonResponse({ ...tasks[1], ...patchedTaskPayload });
+        }
+        if (url.includes("/domains") && method === "GET") {
+          return jsonResponse([codingDomain]);
+        }
+        return jsonResponse({ code: "NOT_FOUND", detail: "Not found" }, 404);
+      })
+    );
+
+    renderDomainsApp();
+    await screen.findByText("Coding");
+
+    const codingCard = screen.getByText("Coding").closest("article")!;
+    await user.click(within(codingCard).getByRole("button", { name: /tasks/i }));
+
+    const recurringRow = (await within(codingCard).findByText("Daily LeetCode")).closest("li")!;
+    expect(within(recurringRow).getByRole("button", { name: /deactivate/i })).toBeInTheDocument();
+
+    const oneOffRow = (await within(codingCard).findByText("Submit expense report")).closest("li")!;
+    expect(within(oneOffRow).getByText("One-off")).toBeInTheDocument();
+    expect(within(oneOffRow).queryByRole("button", { name: /deactivate/i })).not.toBeInTheDocument();
+
+    // Edit modal hides Active Task checkbox for one-off tasks and omits is_active on PATCH
+    await user.click(within(oneOffRow).getByRole("button", { name: /edit/i }));
+    const editDialog = await screen.findByRole("dialog", { name: /edit task/i });
+    expect(within(editDialog).queryByLabelText(/active task/i)).not.toBeInTheDocument();
+    await user.click(within(editDialog).getByRole("button", { name: /save changes/i }));
+
+    expect(patchedTaskPayload).toEqual({
+      description: "Submit expense report",
+      is_mvd: false,
+      is_recurring: false,
+    });
+  });
 });
 
 export { makeDomain, makeTask };

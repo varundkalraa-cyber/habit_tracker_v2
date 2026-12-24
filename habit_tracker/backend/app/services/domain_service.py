@@ -442,6 +442,12 @@ def deactivate_task(
             "Cannot deactivate tasks under an archived domain.",
         )
 
+    if not task.is_recurring:
+        raise ConflictError(
+            "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED",
+            "One-off tasks cannot be deactivated because they only apply to a single day.",
+        )
+
     task.is_active = False
     session.commit()
     session.refresh(task)

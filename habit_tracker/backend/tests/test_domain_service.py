@@ -444,6 +444,22 @@ def test_deactivate_task_preserves_historical_daily_logs(db_session, alice, bob)
     assert foreign_exc.value.code == "TASK_NOT_FOUND"
 
 
+def test_deactivate_one_off_task_rejected(db_session, alice):
+    domain = create_domain(db_session, user_id=alice.user_id, domain_name="Coding", minimum=1)
+    one_off = create_task(
+        db_session,
+        user_id=alice.user_id,
+        domain_id=domain.domain_id,
+        description="Submit expense report",
+        is_recurring=False,
+    )
+
+    with pytest.raises(ConflictError) as exc:
+        deactivate_task(db_session, user_id=alice.user_id, task_id=one_off.task_id)
+    assert exc.value.status_code == 409
+    assert exc.value.code == "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED"
+
+
 def test_primary_domain_limit_enforced_across_create_update_and_reactivate(
     db_session, alice, bob
 ):

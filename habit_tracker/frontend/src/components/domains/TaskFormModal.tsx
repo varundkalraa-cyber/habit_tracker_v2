@@ -60,12 +60,15 @@ export function TaskFormModal({
     }
 
     if (mode === "edit" && initialTask) {
-      await onSubmitEdit(initialTask.task_id, {
+      const payload: TaskUpdate = {
         description: trimmedDescription,
         is_mvd: isMvd,
         is_recurring: isRecurring,
-        is_active: isActive,
-      });
+      };
+      if (isRecurring) {
+        payload.is_active = isActive;
+      }
+      await onSubmitEdit(initialTask.task_id, payload);
     } else {
       await onSubmitCreate({
         description: trimmedDescription,
@@ -161,7 +164,7 @@ export function TaskFormModal({
           MVD Task
         </label>
 
-        {mode === "edit" ? (
+        {mode === "edit" && isRecurring ? (
           <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
             <input
               type="checkbox"
