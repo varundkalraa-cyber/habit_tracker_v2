@@ -424,6 +424,12 @@ def update_task(
             )
         task.is_recurring = is_recurring
 
+    if is_active is False and not task.is_recurring:
+        raise ConflictError(
+            "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED",
+            "One-off tasks cannot be deactivated because they only apply to a single day.",
+        )
+
     session.commit()
     session.refresh(task)
     return task
