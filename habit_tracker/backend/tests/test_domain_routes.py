@@ -584,3 +584,51 @@ def test_one_off_task_appears_only_on_active_from_date_while_recurring_persists(
     today_names = [t["description"] for t in today_detail["domains"][0]["tasks"]]
     assert "Daily LeetCode" in today_names
     assert "Ship hotfix PR" not in today_names
+
+    # Today's new one-off task appears in default domain task list, while yesterday's past one-off auto-hides
+    today_one_off = client.post(
+        f"/domains/{domain['domain_id']}/tasks",
+        headers=alice["headers"],
+        json={
+            "description": "File taxes today",
+            "is_recurring": False,
+            "active_from": today.isoformat(),
+        },
+    )
+    assert today_one_off.status_code == 201
+
+    default_domain_tasks = client.get(
+        f"/domains/{domain['domain_id']}/tasks",
+        headers=alice["headers"],
+    ).json()
+    assert [t["description"] for t in default_domain_tasks] == [
+        "Daily LeetCode",
+        "File taxes today",
+    ]
+
+    # Toggling include_archived=true reveals yesterday's past one-off task
+    all_domain_tasks = client.get(
+        f"/domains/{domain['domain_id']}/tasks?include_archived=true",
+        headers=alice["headers"],
+    ).json()
+    assert [t["description"] for t in all_domain_tasks] == [
+        "Daily LeetCode",
+        "Ship hotfix PR",
+        "File taxes today",
+    ]
+
+    # Route-level guard: both DELETE and PATCH is_active=false reject one-off tasks with 409
+    del_resp = client.delete(
+        f"/tasks/{today_one_off.json()['task_id']}",
+        headers=alice["headers"],
+    )
+    assert del_resp.status_code == 409
+    assert del_resp.json()["code"] == "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED"
+
+    patch_resp = client.patch(
+        f"/tasks/{today_one_off.json()['task_id']}",
+        headers=alice["headers"],
+        json={"is_active": False},
+    )
+    assert patch_resp.status_code == 409
+    assert patch_resp.json()["code"] == "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED"

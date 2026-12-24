@@ -30,8 +30,14 @@ The positive integer number of completed active **Tasks** required to earn a **W
 _Avoid_: Target, quota, goal
 
 **Task**:
-An actionable daily checklist item belonging to a **Domain** that can be soft-deactivated to exclude it from future grading while preserving its historical **Daily Logs**.
+An actionable checklist item belonging to a **Domain**, scheduled either as a **Recurring Task** or a **One-off Task**, while preserving its historical **Daily Logs** across past dates.
 _Avoid_: Habit item, action, todo
+
+**Recurring Task**:
+A **Task** (`is_recurring = true`) that repeats on every calendar date on or after its `active_from` date until soft-deactivated (`is_active = false`), excluding it from future grading while preserving historical **Daily Logs**.
+
+**One-off Task**:
+A single-day **Task** (`is_recurring = false`) that applies only on its `active_from` date, cannot be soft-deactivated (`ONE_OFF_TASK_CANNOT_BE_DEACTIVATED`), and automatically clears from future **Day** checklists and default active **Domain** task lists after `active_from` passes (remaining visible in **History** on logged dates and under `include_archived=true`).
 
 **MVD Task**:
 An active **Task** designated as part of the minimum floor required to earn an **MVD** outcome when **MVD** mode is activated for its **Domain**.

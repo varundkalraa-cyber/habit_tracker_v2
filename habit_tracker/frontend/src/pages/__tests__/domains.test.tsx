@@ -852,6 +852,77 @@ describe("Manage Domains & Tasks View", () => {
       is_recurring: false,
     });
   });
+
+  it("reveals past one-off tasks with a Past badge when Include inactive & past is toggled", async () => {
+    const user = userEvent.setup();
+    const codingDomain = makeDomain({
+      domain_id: 1,
+      domain_name: "Coding",
+      is_primary: true,
+      minimum: 1,
+      is_active: true,
+    });
+    const activeTasks: TaskResponse[] = [
+      makeTask({
+        task_id: 10,
+        domain_id: 1,
+        description: "Daily LeetCode",
+        is_mvd: true,
+        is_active: true,
+        is_recurring: true,
+        active_from: "2026-01-01",
+      }),
+    ];
+    const allTasks: TaskResponse[] = [
+      ...activeTasks,
+      makeTask({
+        task_id: 12,
+        domain_id: 1,
+        description: "Ship hotfix PR",
+        is_mvd: false,
+        is_active: true,
+        is_recurring: false,
+        active_from: "2026-01-01",
+      }),
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/auth/me")) {
+          return jsonResponse({ user_id: 1, email: "varun@example.com", display_name: "Varun" });
+        }
+        if (url.includes("/domains/1/tasks?include_archived=true") && method === "GET") {
+          return jsonResponse(allTasks);
+        }
+        if (url.endsWith("/domains/1/tasks") && method === "GET") {
+          return jsonResponse(activeTasks);
+        }
+        if (url.includes("/domains") && method === "GET") {
+          return jsonResponse([codingDomain]);
+        }
+        return jsonResponse({ code: "NOT_FOUND", detail: "Not found" }, 404);
+      })
+    );
+
+    renderDomainsApp();
+    await screen.findByText("Coding");
+
+    const codingCard = screen.getByText("Coding").closest("article")!;
+    await user.click(within(codingCard).getByRole("button", { name: /tasks/i }));
+
+    expect(await within(codingCard).findByText("Daily LeetCode")).toBeInTheDocument();
+    expect(within(codingCard).queryByText("Ship hotfix PR")).not.toBeInTheDocument();
+
+    await user.click(within(codingCard).getByLabelText(/include inactive & past/i));
+
+    const pastOneOffRow = (await within(codingCard).findByText("Ship hotfix PR")).closest("li")!;
+    expect(within(pastOneOffRow).getByText("One-off")).toBeInTheDocument();
+    expect(within(pastOneOffRow).getByText("Past (2026-01-01)")).toBeInTheDocument();
+    expect(within(pastOneOffRow).queryByRole("button", { name: /deactivate/i })).not.toBeInTheDocument();
+  });
 });
 
 export { makeDomain, makeTask };

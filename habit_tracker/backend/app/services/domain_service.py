@@ -360,7 +360,11 @@ def list_tasks(
     if not include_archived:
         stmt = stmt.where(Task.is_active.is_(True))
     stmt = stmt.order_by(Task.task_id.asc())
-    return list(session.scalars(stmt).all())
+    tasks = list(session.scalars(stmt).all())
+    if not include_archived:
+        today = get_today()
+        tasks = [t for t in tasks if t.is_recurring or task_effective_date(t) >= today]
+    return tasks
 
 
 def get_task(

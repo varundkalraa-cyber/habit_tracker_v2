@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client";
 import { queryKeys } from "../../api/queryKeys";
 import { createTask, deactivateTask, fetchDomainTasks, updateTask } from "../../api/tasks";
 import type { DomainResponse, TaskCreate, TaskResponse, TaskUpdate } from "../../api/types";
+import { getLocalToday } from "../../utils/date";
 import { Badge, Banner, Button } from "../ui";
 import { TaskFormModal } from "./TaskFormModal";
 
@@ -85,6 +86,7 @@ export function DomainTasksPanel({ domain }: DomainTasksPanelProps) {
   };
 
   const tasks = tasksQuery.data ?? [];
+  const today = getLocalToday();
 
   return (
     <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
@@ -100,7 +102,7 @@ export function DomainTasksPanel({ domain }: DomainTasksPanelProps) {
               onChange={(event) => setIncludeInactive(event.target.checked)}
               className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
             />
-            Include inactive
+            Include inactive &amp; past
           </label>
         </div>
 
@@ -132,46 +134,53 @@ export function DomainTasksPanel({ domain }: DomainTasksPanelProps) {
         </p>
       ) : (
         <ul className="space-y-2">
-          {tasks.map((task) => (
-            <li
-              key={task.task_id}
-              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60 ${
-                !task.is_active ? "opacity-75" : ""
-              }`}
-            >
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="text-sm text-slate-900 dark:text-slate-100">
-                  {task.description}
-                </span>
-                {task.is_recurring === false ? <Badge variant="neutral">One-off</Badge> : null}
-                {task.is_mvd ? <Badge variant="mvd">MVD</Badge> : null}
-                {!task.is_active ? <Badge variant="inactive">Inactive</Badge> : null}
-              </div>
+          {tasks.map((task) => {
+            const isPastOneOff =
+              task.is_recurring === false && Boolean(task.active_from && task.active_from < today);
+            return (
+              <li
+                key={task.task_id}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60 ${
+                  !task.is_active || isPastOneOff ? "opacity-75" : ""
+                }`}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-sm text-slate-900 dark:text-slate-100">
+                    {task.description}
+                  </span>
+                  {task.is_recurring === false ? <Badge variant="neutral">One-off</Badge> : null}
+                  {task.is_mvd ? <Badge variant="mvd">MVD</Badge> : null}
+                  {!task.is_active ? <Badge variant="inactive">Inactive</Badge> : null}
+                  {isPastOneOff ? (
+                    <Badge variant="inactive">Past ({task.active_from})</Badge>
+                  ) : null}
+                </div>
 
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={isArchived || deactivateMutation.isPending}
-                  onClick={() => openEditModal(task)}
-                >
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  Edit
-                </Button>
-                {task.is_active && task.is_recurring !== false ? (
+                <div className="flex items-center gap-1.5">
                   <Button
                     size="sm"
                     variant="ghost"
                     disabled={isArchived || deactivateMutation.isPending}
-                    onClick={() => deactivateMutation.mutate(task.task_id)}
+                    onClick={() => openEditModal(task)}
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Deactivate
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    Edit
                   </Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
+                  {task.is_active && task.is_recurring !== false ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={isArchived || deactivateMutation.isPending}
+                      onClick={() => deactivateMutation.mutate(task.task_id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Deactivate
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
 
