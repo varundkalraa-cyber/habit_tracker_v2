@@ -135,8 +135,8 @@ export function DomainTasksPanel({ domain }: DomainTasksPanelProps) {
       ) : (
         <ul className="space-y-2">
           {tasks.map((task) => {
-            const isPastOneOff =
-              task.is_recurring === false && Boolean(task.active_from && task.active_from < today);
+            const effectiveDate = task.active_from ?? task.created_at.slice(0, 10);
+            const isPastOneOff = task.is_recurring === false && effectiveDate < today;
             return (
               <li
                 key={task.task_id}
@@ -152,7 +152,7 @@ export function DomainTasksPanel({ domain }: DomainTasksPanelProps) {
                   {task.is_mvd ? <Badge variant="mvd">MVD</Badge> : null}
                   {!task.is_active ? <Badge variant="inactive">Inactive</Badge> : null}
                   {isPastOneOff ? (
-                    <Badge variant="inactive">Past ({task.active_from})</Badge>
+                    <Badge variant="inactive">Past ({effectiveDate})</Badge>
                   ) : null}
                 </div>
 

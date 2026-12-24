@@ -67,6 +67,8 @@ export function TaskFormModal({
       };
       if (isRecurring) {
         payload.is_active = isActive;
+      } else if (!initialTask.is_active) {
+        payload.is_active = true;
       }
       await onSubmitEdit(initialTask.task_id, payload);
     } else {

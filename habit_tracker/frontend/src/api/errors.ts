@@ -11,6 +11,7 @@ const ERROR_TITLES: Partial<Record<ApiErrorCode, string>> = {
   PRIMARY_DOMAIN_LIMIT_REACHED: "Primary Domain limit reached",
   DOMAIN_ARCHIVED: "Domain is archived",
   TASK_INACTIVE: "Task is inactive",
+  ONE_OFF_TASK_CANNOT_BE_DEACTIVATED: "One-off Task cannot be deactivated",
   CONCURRENT_MODIFICATION: "Concurrent update conflict",
   MVD_WEEKLY_LIMIT_EXHAUSTED: "Weekly MVD Limit exhausted",
   MVD_REASON_REQUIRED: "MVD Reason required",

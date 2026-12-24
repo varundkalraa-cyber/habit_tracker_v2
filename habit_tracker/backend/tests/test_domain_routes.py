@@ -632,3 +632,23 @@ def test_one_off_task_appears_only_on_active_from_date_while_recurring_persists(
     )
     assert patch_resp.status_code == 409
     assert patch_resp.json()["code"] == "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED"
+
+    # Switching an already-inactive recurring task to one-off without reactivating is also rejected
+    client.delete(f"/tasks/{recurring.json()['task_id']}", headers=alice["headers"])
+    inactive_to_one_off = client.patch(
+        f"/tasks/{recurring.json()['task_id']}",
+        headers=alice["headers"],
+        json={"is_recurring": False},
+    )
+    assert inactive_to_one_off.status_code == 409
+    assert inactive_to_one_off.json()["code"] == "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED"
+
+    # Supplying is_active=True alongside is_recurring=False cleanly converts & reactivates it
+    converted_active = client.patch(
+        f"/tasks/{recurring.json()['task_id']}",
+        headers=alice["headers"],
+        json={"is_recurring": False, "is_active": True},
+    )
+    assert converted_active.status_code == 200
+    assert converted_active.json()["is_recurring"] is False
+    assert converted_active.json()["is_active"] is True

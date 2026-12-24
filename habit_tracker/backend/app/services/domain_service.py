@@ -351,6 +351,7 @@ def list_tasks(
     user_id: int,
     domain_id: int,
     include_archived: bool = False,
+    today: date | None = None,
 ) -> list[Task]:
     get_domain(session, user_id=user_id, domain_id=domain_id)
     stmt = select(Task).where(
@@ -362,8 +363,8 @@ def list_tasks(
     stmt = stmt.order_by(Task.task_id.asc())
     tasks = list(session.scalars(stmt).all())
     if not include_archived:
-        today = get_today()
-        tasks = [t for t in tasks if t.is_recurring or task_effective_date(t) >= today]
+        effective_today = today if today is not None else get_today()
+        tasks = [t for t in tasks if t.is_recurring or task_effective_date(t) >= effective_today]
     return tasks
 
 
@@ -381,6 +382,13 @@ def get_task(
     if task is None:
         raise NotFoundError("TASK_NOT_FOUND", "Task not found.")
     return task
+
+
+def _raise_one_off_cannot_be_deactivated() -> None:
+    raise ConflictError(
+        "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED",
+        "One-off tasks cannot be deactivated because they only apply to a single day.",
+    )
 
 
 def update_task(
@@ -401,38 +409,46 @@ def update_task(
             "Cannot modify tasks under an archived domain.",
         )
 
-    if description is not _UNSET:
-        task.description = _validate_task_description(description)
+    next_description = (
+        _validate_task_description(description)
+        if description is not _UNSET
+        else task.description
+    )
 
+    next_is_mvd = task.is_mvd
     if is_mvd is not _UNSET:
         if not isinstance(is_mvd, bool):
             raise DomainValidationError(
                 "INVALID_IS_MVD",
                 "is_mvd must be a boolean.",
             )
-        task.is_mvd = is_mvd
+        next_is_mvd = is_mvd
 
+    next_is_active = task.is_active
     if is_active is not _UNSET:
         if not isinstance(is_active, bool):
             raise DomainValidationError(
                 "INVALID_IS_ACTIVE",
                 "is_active must be a boolean.",
             )
-        task.is_active = is_active
+        next_is_active = is_active
 
+    next_is_recurring = task.is_recurring
     if is_recurring is not _UNSET:
         if not isinstance(is_recurring, bool):
             raise DomainValidationError(
                 "INVALID_IS_RECURRING",
                 "is_recurring must be a boolean.",
             )
-        task.is_recurring = is_recurring
+        next_is_recurring = is_recurring
 
-    if is_active is False and not task.is_recurring:
-        raise ConflictError(
-            "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED",
-            "One-off tasks cannot be deactivated because they only apply to a single day.",
-        )
+    if not next_is_recurring and not next_is_active:
+        _raise_one_off_cannot_be_deactivated()
+
+    task.description = next_description
+    task.is_mvd = next_is_mvd
+    task.is_active = next_is_active
+    task.is_recurring = next_is_recurring
 
     session.commit()
     session.refresh(task)
@@ -453,10 +469,7 @@ def deactivate_task(
         )
 
     if not task.is_recurring:
-        raise ConflictError(
-            "ONE_OFF_TASK_CANNOT_BE_DEACTIVATED",
-            "One-off tasks cannot be deactivated because they only apply to a single day.",
-        )
+        _raise_one_off_cannot_be_deactivated()
 
     task.is_active = False
     session.commit()

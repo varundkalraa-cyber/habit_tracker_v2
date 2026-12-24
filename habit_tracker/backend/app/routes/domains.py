@@ -128,6 +128,7 @@ def create_task(
 def list_tasks(
     domain_id: int,
     include_archived: bool = False,
+    as_of: date | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[Task]:
@@ -136,6 +137,7 @@ def list_tasks(
         user_id=current_user.user_id,
         domain_id=domain_id,
         include_archived=include_archived,
+        today=as_of,
     )
 
 

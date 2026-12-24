@@ -3,11 +3,19 @@ import type { TaskCreate, TaskResponse, TaskUpdate } from "./types";
 
 export function fetchDomainTasks(
   domainId: number,
-  includeArchived = false
+  includeArchived = false,
+  asOf?: string
 ): Promise<TaskResponse[]> {
+  const query: Record<string, string | boolean> = {};
+  if (includeArchived) {
+    query.include_archived = true;
+  }
+  if (asOf) {
+    query.as_of = asOf;
+  }
   return apiRequest<TaskResponse[]>(`/domains/${domainId}/tasks`, {
     method: "GET",
-    query: includeArchived ? { include_archived: true } : undefined,
+    query: Object.keys(query).length > 0 ? query : undefined,
   });
 }
 
