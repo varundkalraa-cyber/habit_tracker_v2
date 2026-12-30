@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { formatLocalDate, isValidIsoDate, shiftLocalDate } from "../date";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatLocalDate, getLocalTimeZone, isValidIsoDate, shiftLocalDate } from "../date";
 
 describe("local date utilities", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("formats local dates with zero-padded month and day", () => {
     expect(formatLocalDate(new Date(2026, 2, 5))).toBe("2026-03-05");
     expect(formatLocalDate(new Date(2026, 11, 31))).toBe("2026-12-31");
@@ -19,5 +23,19 @@ describe("local date utilities", () => {
     expect(isValidIsoDate("2026-13-01")).toBe(false);
     expect(isValidIsoDate("not-a-date")).toBe(false);
     expect(isValidIsoDate("2026-3-5")).toBe(false);
+  });
+
+  it("reads the browser IANA timezone and returns null if unavailable", () => {
+    const resolvedSpy = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    resolvedSpy.mockReturnValueOnce({ timeZone: "Asia/Kolkata" } as Intl.ResolvedDateTimeFormatOptions);
+    expect(getLocalTimeZone()).toBe("Asia/Kolkata");
+
+    resolvedSpy.mockReturnValueOnce({ timeZone: "   " } as Intl.ResolvedDateTimeFormatOptions);
+    expect(getLocalTimeZone()).toBeNull();
+
+    resolvedSpy.mockImplementationOnce(() => {
+      throw new Error("Intl unavailable");
+    });
+    expect(getLocalTimeZone()).toBeNull();
   });
 });

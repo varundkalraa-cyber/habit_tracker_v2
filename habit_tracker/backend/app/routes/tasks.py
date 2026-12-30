@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.dependencies import get_current_user, get_db
+from app.dependencies import get_current_user, get_db, get_request_today
 from app.models.daily_logs import DailyLog
 from app.models.tasks import Task
 from app.models.users import User
@@ -52,6 +52,7 @@ def upsert_daily_log(
     payload: DailyLogUpsert,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    request_today: date = Depends(get_request_today),
 ) -> DailyLog:
     return tracking_service.upsert_daily_log(
         db,
@@ -60,4 +61,5 @@ def upsert_daily_log(
         target_date=target_date,
         completed=payload.completed,
         feedback=payload.feedback,
+        today=request_today,
     )

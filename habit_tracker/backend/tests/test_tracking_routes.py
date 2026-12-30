@@ -385,3 +385,135 @@ def test_put_domain_result_concurrent_modification_returns_409(
     body = resp.json()
     assert body["code"] == "CONCURRENT_MODIFICATION"
     assert isinstance(body["detail"], str) and body["detail"]
+
+
+def test_tracking_write_routes_respect_x_timezone_across_midnight(
+    client, alice, monkeypatch
+):
+    from datetime import datetime, timezone
+
+    # 2026-12-30 18:46 UTC == 2026-12-31 00:16 Asia/Kolkata (12:16 AM IST)
+    fixed_utc_now = datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc)
+
+    class _FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
+
+    monkeypatch.setenv("APP_TIMEZONE", "UTC")
+    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+    task = client.post(
+        f"/domains/{domain['domain_id']}/tasks",
+        headers=alice["headers"],
+        json={"description": "Ship fix", "is_mvd": True, "active_from": "2026-12-30"},
+    ).json()
+    domain_id = domain["domain_id"]
+    task_id = task["task_id"]
+
+    ist_today = "2026-12-31"
+    ist_tomorrow = "2027-01-01"
+    ist_headers = {**alice["headers"], "X-Timezone": "Asia/Kolkata"}
+    bad_tz_headers = {**alice["headers"], "X-Timezone": "Mars/Olympus_Mons"}
+
+    # Without X-Timezone (UTC fallback sees 2026-12-30), 2026-12-31 is rejected as future
+    assert (
+        client.put(f"/days/{ist_today}", headers=alice["headers"], json={"notes": "Late night"}).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/tasks/{task_id}/logs/{ist_today}",
+            headers=alice["headers"],
+            json={"completed": True},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/days/{ist_today}/domains/{domain_id}/result",
+            headers=alice["headers"],
+            json={"mvd_status": False},
+        ).status_code
+        == 422
+    )
+
+    # With X-Timezone: Asia/Kolkata, 2026-12-31 is today -> notes, daily log, and grading succeed
+    notes_resp = client.put(
+        f"/days/{ist_today}",
+        headers=ist_headers,
+        json={"notes": "Logged at 12:16 AM IST"},
+    )
+    assert notes_resp.status_code == 200
+    assert notes_resp.json()["notes"] == "Logged at 12:16 AM IST"
+
+    log_resp = client.put(
+        f"/tasks/{task_id}/logs/{ist_today}",
+        headers=ist_headers,
+        json={"completed": True, "feedback": "Done after midnight"},
+    )
+    assert log_resp.status_code == 200
+    assert log_resp.json()["completed"] is True
+
+    grade_resp = client.put(
+        f"/days/{ist_today}/domains/{domain_id}/result",
+        headers=ist_headers,
+        json={"mvd_status": False},
+    )
+    assert grade_resp.status_code == 200
+    assert grade_resp.json()["status"] == "WIN"
+
+    # True future date in IST (2027-01-01) is still rejected across all write routes
+    for path, payload in (
+        (f"/days/{ist_tomorrow}", {"notes": "Tomorrow"}),
+        (f"/tasks/{task_id}/logs/{ist_tomorrow}", {"completed": True}),
+        (f"/days/{ist_tomorrow}/domains/{domain_id}/result", {"mvd_status": False}),
+    ):
+        resp = client.put(path, headers=ist_headers, json=payload)
+        assert resp.status_code == 422
+        assert resp.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
+
+    # Invalid X-Timezone returns 422 INVALID_TIMEZONE across all write routes
+    for path, payload in (
+        (f"/days/{ist_today}", {"notes": "Bad tz"}),
+        (f"/tasks/{task_id}/logs/{ist_today}", {"completed": True}),
+        (f"/days/{ist_today}/domains/{domain_id}/result", {"mvd_status": False}),
+    ):
+        resp = client.put(path, headers=bad_tz_headers, json=payload)
+        assert resp.status_code == 422
+        assert resp.json()["code"] == "INVALID_TIMEZONE"
+
+
+def test_tracking_write_routes_reject_utc_next_day_for_west_of_utc_timezone(
+    client, alice, monkeypatch
+):
+    from datetime import datetime, timezone
+
+    # 2026-12-31 03:00 UTC == 2026-12-30 22:00 America/New_York (10:00 PM EST)
+    fixed_utc_now = datetime(2026, 12, 31, 3, 0, tzinfo=timezone.utc)
+
+    class _FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
+
+    monkeypatch.setenv("APP_TIMEZONE", "UTC")
+    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+
+    ny_headers = {**alice["headers"], "X-Timezone": "America/New_York"}
+
+    # 2026-12-31 is already today in UTC, but still tomorrow in New York -> rejected
+    resp = client.put("/days/2026-12-31", headers=ny_headers, json={"notes": "Too early"})
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
+
+    # 2026-12-30 is today in New York -> allowed
+    ok = client.put("/days/2026-12-30", headers=ny_headers, json={"notes": "Evening EST"})
+    assert ok.status_code == 200
+
+

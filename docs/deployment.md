@@ -100,7 +100,7 @@ The repository root includes [`render.yaml`](../render.yaml) configured for the 
    | Variable | Default in `render.yaml` |
    |---|---|
    | `APP_ENV` | `production` |
-   | `APP_TIMEZONE` | `UTC` *(override with your IANA timezone, e.g. `Asia/Kolkata`, if desired)* |
+   | `APP_TIMEZONE` | `UTC` *(fallback timezone when callers omit the `X-Timezone` header; browsers send `X-Timezone` automatically)* |
    | `SUPABASE_JWT_AUDIENCE` | `authenticated` |
 
 3. Deploy the service. Render runs `alembic upgrade head` automatically before starting `uvicorn`, ensuring all migrations and Row Level Security (RLS) rules are applied to Supabase PostgreSQL.

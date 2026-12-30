@@ -16,25 +16,58 @@ describe("apiRequest & ApiError", () => {
     resetApiAuth();
   });
 
-  it("attaches Bearer token and serializes query params", async () => {
-    configureApiAuth({ getToken: () => "jwt-token-123" });
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
-    );
+  it("attaches Bearer token, X-Timezone header, and serializes query params", async () => {
+    const tzSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ timeZone: "Asia/Kolkata" } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      configureApiAuth({ getToken: () => "jwt-token-123" });
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
 
-    const data = await apiRequest<{ ok: boolean }>("/dashboard", {
-      query: { as_of: "2026-03-10", unused: undefined, empty: null },
-    });
+      const data = await apiRequest<{ ok: boolean }>("/dashboard", {
+        query: { as_of: "2026-03-10", unused: undefined, empty: null },
+      });
 
-    expect(data).toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/dashboard?as_of=2026-03-10");
-    const headers = init?.headers as Headers;
-    expect(headers.get("Authorization")).toBe("Bearer jwt-token-123");
+      expect(data).toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("/api/dashboard?as_of=2026-03-10");
+      const headers = init?.headers as Headers;
+      expect(headers.get("Authorization")).toBe("Bearer jwt-token-123");
+      expect(headers.get("X-Timezone")).toBe("Asia/Kolkata");
+    } finally {
+      tzSpy.mockRestore();
+    }
+  });
+
+  it("omits X-Timezone header when browser timezone cannot be resolved", async () => {
+    const tzSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ timeZone: "" } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+      await apiRequest<{ ok: boolean }>("/days/2026-12-31", {
+        method: "PUT",
+        body: { notes: "hello" },
+      });
+
+      const [, init] = fetchMock.mock.calls[0];
+      const headers = init?.headers as Headers;
+      expect(headers.get("X-Timezone")).toBeNull();
+    } finally {
+      tzSpy.mockRestore();
+    }
   });
 
   it("parses uniform {code, detail} error envelope into typed ApiError", async () => {

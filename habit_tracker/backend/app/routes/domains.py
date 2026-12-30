@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.dependencies import get_current_user, get_db
+from app.dependencies import get_current_user, get_db, get_request_today
 from app.models.domain_results import DomainResult
 from app.models.domains import Domain
 from app.models.tasks import Task
@@ -112,6 +112,7 @@ def create_task(
     payload: TaskCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    request_today: date = Depends(get_request_today),
 ) -> Task:
     return domain_service.create_task(
         db,
@@ -121,6 +122,7 @@ def create_task(
         is_mvd=payload.is_mvd,
         is_recurring=payload.is_recurring,
         active_from=payload.active_from,
+        today=request_today,
     )
 
 
@@ -131,13 +133,14 @@ def list_tasks(
     as_of: date | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    request_today: date = Depends(get_request_today),
 ) -> list[Task]:
     return domain_service.list_tasks(
         db,
         user_id=current_user.user_id,
         domain_id=domain_id,
         include_archived=include_archived,
-        today=as_of,
+        today=as_of if as_of is not None else request_today,
     )
 
 
@@ -147,12 +150,13 @@ def get_domain_analytics(
     as_of: date | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    request_today: date = Depends(get_request_today),
 ) -> DomainAnalyticsResponse:
     return analytics_service.get_domain_analytics(
         db,
         user_id=current_user.user_id,
         domain_id=domain_id,
-        today=as_of,
+        today=as_of if as_of is not None else request_today,
     )
 
 

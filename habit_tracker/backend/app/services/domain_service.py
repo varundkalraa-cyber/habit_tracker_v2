@@ -313,6 +313,8 @@ def create_task(
     is_mvd: bool = False,
     is_recurring: bool = True,
     active_from: date | None = None,
+    *,
+    today: date | None = None,
 ) -> Task:
     domain = get_domain(session, user_id=user_id, domain_id=domain_id)
     if not domain.is_active:
@@ -323,13 +325,13 @@ def create_task(
 
     trimmed_description = _validate_task_description(description)
 
-    today = get_today()
-    if active_from is not None and active_from > today:
+    ref_today = today if today is not None else get_today()
+    if active_from is not None and active_from > ref_today:
         raise DomainValidationError(
             "FUTURE_DATE_NOT_ALLOWED",
             "Task active_from date cannot be in the future.",
         )
-    effective_active_from = active_from if active_from is not None else today
+    effective_active_from = active_from if active_from is not None else ref_today
 
     task = Task(
         domain_id=domain.domain_id,

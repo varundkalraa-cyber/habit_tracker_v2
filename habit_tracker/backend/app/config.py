@@ -124,6 +124,17 @@ def get_settings() -> Settings:
     return load_settings()
 
 
-def get_today(settings: Settings | None = None) -> date:
+def get_today(
+    settings: Settings | None = None,
+    timezone_name: str | None = None,
+) -> date:
+    if timezone_name is not None and timezone_name.strip():
+        tz_key = timezone_name.strip()
+        try:
+            tz = ZoneInfo(tz_key)
+        except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+            raise ValueError(f"Invalid timezone: {tz_key!r}") from exc
+        return datetime.now(tz).date()
+
     active_settings = settings if settings is not None else get_settings()
     return datetime.now(ZoneInfo(active_settings.app_timezone)).date()

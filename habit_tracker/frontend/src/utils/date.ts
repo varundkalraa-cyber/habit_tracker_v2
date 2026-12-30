@@ -9,6 +9,18 @@ export function getLocalToday(): string {
   return formatLocalDate(new Date());
 }
 
+export function getLocalTimeZone(): string | null {
+  try {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (typeof timeZone === "string" && timeZone.trim().length > 0) {
+      return timeZone.trim();
+    }
+  } catch {
+    // Fall back to server APP_TIMEZONE when Intl timezone resolution is unavailable
+  }
+  return null;
+}
+
 export function shiftLocalDate(isoDate: string, deltaDays: number): string {
   const [year, month, day] = isoDate.split("-").map(Number);
   const shifted = new Date(year, month - 1, day + deltaDays);

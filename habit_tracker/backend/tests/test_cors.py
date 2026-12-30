@@ -35,12 +35,14 @@ def test_cors_preflight_allows_configured_origin_and_blocks_disallowed(monkeypat
         headers={
             "Origin": "http://localhost:5173",
             "Access-Control-Request-Method": "GET",
-            "Access-Control-Request-Headers": "Authorization, Content-Type",
+            "Access-Control-Request-Headers": "Authorization, Content-Type, X-Timezone",
         },
     )
     assert allowed.status_code == 200
     assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
-    assert "authorization" in allowed.headers.get("access-control-allow-headers", "").lower()
+    allowed_headers = allowed.headers.get("access-control-allow-headers", "").lower()
+    assert "authorization" in allowed_headers
+    assert "x-timezone" in allowed_headers
 
     disallowed = client.options(
         "/auth/me",

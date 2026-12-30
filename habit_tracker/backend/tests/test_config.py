@@ -125,3 +125,32 @@ def test_get_settings_returns_settings(monkeypatch):
     settings = get_settings()
     assert isinstance(settings, Settings)
     assert get_today(settings) == datetime.now(ZoneInfo("UTC")).date()
+
+
+def test_get_today_accepts_explicit_timezone_override():
+    utc_settings = Settings(
+        app_env="development",
+        app_timezone="UTC",
+        database_url="sqlite:///:memory:",
+    )
+
+    today_east = get_today(utc_settings, timezone_name="Pacific/Kiritimati")
+    today_west = get_today(utc_settings, timezone_name="Pacific/Pago_Pago")
+    today_blank = get_today(utc_settings, timezone_name="   ")
+
+    assert today_east == datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
+    assert today_west == datetime.now(ZoneInfo("Pacific/Pago_Pago")).date()
+    assert today_east > today_west
+    assert today_blank == datetime.now(ZoneInfo("UTC")).date()
+
+
+def test_get_today_rejects_invalid_timezone_override():
+    utc_settings = Settings(
+        app_env="development",
+        app_timezone="UTC",
+        database_url="sqlite:///:memory:",
+    )
+
+    with pytest.raises(ValueError, match="Invalid timezone"):
+        get_today(utc_settings, timezone_name="Mars/Olympus_Mons")
+

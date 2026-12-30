@@ -1,3 +1,4 @@
+import { getLocalTimeZone } from "../utils/date";
 import type { ApiErrorCodeValue } from "./types";
 
 const DEFAULT_API_BASE_URL = "/api";
@@ -101,6 +102,11 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 
   const headers = new Headers();
   headers.set("Accept", "application/json");
+
+  const localTimeZone = getLocalTimeZone();
+  if (localTimeZone) {
+    headers.set("X-Timezone", localTimeZone);
+  }
 
   const resolvedToken = skipAuth ? null : token !== undefined ? token : tokenGetter();
   if (resolvedToken) {

@@ -652,3 +652,94 @@ def test_one_off_task_appears_only_on_active_from_date_while_recurring_persists(
     assert converted_active.status_code == 200
     assert converted_active.json()["is_recurring"] is False
     assert converted_active.json()["is_active"] is True
+
+
+def test_task_routes_respect_x_timezone_across_midnight(client, alice, monkeypatch):
+    from datetime import datetime, timezone
+
+    # 2026-12-30 18:46 UTC == 2026-12-31 00:16 Asia/Kolkata
+    fixed_utc_now = datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc)
+
+    class _FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
+
+    monkeypatch.setenv("APP_TIMEZONE", "UTC")
+    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+
+    domain = client.post(
+        "/domains",
+        headers=alice["headers"],
+        json={"domain_name": "Coding", "minimum": 1},
+    ).json()
+    domain_id = domain["domain_id"]
+
+    ist_headers = {**alice["headers"], "X-Timezone": "Asia/Kolkata"}
+    bad_tz_headers = {**alice["headers"], "X-Timezone": "Mars/Olympus_Mons"}
+
+    # Yesterday's one-off task (2026-12-30 in IST)
+    yday_one_off = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=ist_headers,
+        json={"description": "Yesterday one-off", "is_recurring": False, "active_from": "2026-12-30"},
+    )
+    assert yday_one_off.status_code == 201
+
+    # Explicit active_from=2026-12-31 succeeds in IST (would fail in UTC)
+    today_explicit = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=ist_headers,
+        json={"description": "IST explicit one-off", "is_recurring": False, "active_from": "2026-12-31"},
+    )
+    assert today_explicit.status_code == 201
+    assert today_explicit.json()["active_from"] == "2026-12-31"
+
+    # Omitted active_from defaults to IST today (2026-12-31), not UTC yesterday (2026-12-30)
+    today_default = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=ist_headers,
+        json={"description": "IST default one-off", "is_recurring": False},
+    )
+    assert today_default.status_code == 201
+    assert today_default.json()["active_from"] == "2026-12-31"
+
+    # True IST tomorrow (2027-01-01) is still rejected
+    future_resp = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=ist_headers,
+        json={"description": "IST tomorrow", "active_from": "2027-01-01"},
+    )
+    assert future_resp.status_code == 422
+    assert future_resp.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
+
+    # GET /domains/{id}/tasks without as_of uses X-Timezone -> hides 2026-12-30 one-off
+    ist_list = client.get(f"/domains/{domain_id}/tasks", headers=ist_headers)
+    assert ist_list.status_code == 200
+    assert [t["description"] for t in ist_list.json()] == [
+        "IST explicit one-off",
+        "IST default one-off",
+    ]
+
+    # Explicit as_of overrides X-Timezone
+    as_of_list = client.get(f"/domains/{domain_id}/tasks?as_of=2026-12-30", headers=ist_headers)
+    assert as_of_list.status_code == 200
+    assert [t["description"] for t in as_of_list.json()] == [
+        "Yesterday one-off",
+        "IST explicit one-off",
+        "IST default one-off",
+    ]
+
+    # Invalid X-Timezone returns 422 INVALID_TIMEZONE on both POST and GET
+    bad_post = client.post(
+        f"/domains/{domain_id}/tasks",
+        headers=bad_tz_headers,
+        json={"description": "Bad tz task"},
+    )
+    assert bad_post.status_code == 422
+    assert bad_post.json()["code"] == "INVALID_TIMEZONE"
+
+    bad_get = client.get(f"/domains/{domain_id}/tasks", headers=bad_tz_headers)
+    assert bad_get.status_code == 422
+    assert bad_get.json()["code"] == "INVALID_TIMEZONE"
+

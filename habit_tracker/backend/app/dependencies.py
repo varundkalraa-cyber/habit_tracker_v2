@@ -1,11 +1,12 @@
 from collections.abc import Generator
+from datetime import date
 from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.config import SupabaseAuthConfig, get_settings
+from app.config import SupabaseAuthConfig, get_settings, get_today
 from app.database.db import SessionLocal
 from app.models.users import User
 from app.services.auth_service import (
@@ -14,7 +15,7 @@ from app.services.auth_service import (
     VerifiedSupabaseClaims,
     get_or_provision_user,
 )
-from app.services.exceptions import UnauthorizedError
+from app.services.exceptions import DomainValidationError, UnauthorizedError
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -62,3 +63,12 @@ def get_current_user(
 
     claims = verifier.verify(credentials.credentials)
     return get_or_provision_user(db, claims)
+
+
+def get_request_today(
+    x_timezone: str | None = Header(default=None, alias="X-Timezone"),
+) -> date:
+    try:
+        return get_today(timezone_name=x_timezone)
+    except ValueError as exc:
+        raise DomainValidationError("INVALID_TIMEZONE", str(exc)) from exc
