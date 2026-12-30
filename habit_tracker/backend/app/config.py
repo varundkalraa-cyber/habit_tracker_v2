@@ -64,14 +64,17 @@ class Settings:
         )
 
 
+def _parse_timezone(tz_name: str, *, label: str = "timezone") -> ZoneInfo:
+    try:
+        return ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+        raise ValueError(f"Invalid {label}: {tz_name!r}") from exc
+
+
 def load_settings() -> Settings:
     app_env = os.environ.get("APP_ENV", "development").strip() or "development"
     app_timezone = os.environ.get("APP_TIMEZONE", "UTC").strip() or "UTC"
-
-    try:
-        ZoneInfo(app_timezone)
-    except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
-        raise ValueError(f"Invalid APP_TIMEZONE: {app_timezone!r}") from exc
+    _parse_timezone(app_timezone, label="APP_TIMEZONE")
 
     raw_supabase_url = _optional_env("SUPABASE_URL")
     supabase_url = raw_supabase_url.rstrip("/") if raw_supabase_url else None
@@ -129,11 +132,7 @@ def get_today(
     timezone_name: str | None = None,
 ) -> date:
     if timezone_name is not None and timezone_name.strip():
-        tz_key = timezone_name.strip()
-        try:
-            tz = ZoneInfo(tz_key)
-        except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
-            raise ValueError(f"Invalid timezone: {tz_key!r}") from exc
+        tz = _parse_timezone(timezone_name.strip())
         return datetime.now(tz).date()
 
     active_settings = settings if settings is not None else get_settings()

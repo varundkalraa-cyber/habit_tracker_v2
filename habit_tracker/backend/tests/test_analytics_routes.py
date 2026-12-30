@@ -530,20 +530,12 @@ def test_day_view_respects_task_active_from_and_keeps_active_domains_visible(
 
 
 def test_dashboard_and_analytics_respect_x_timezone_and_allow_as_of_override(
-    client, alice, monkeypatch
+    client, alice, freeze_utc_now
 ):
     from datetime import datetime, timezone
 
     # 2026-12-30 18:46 UTC == 2026-12-31 00:16 Asia/Kolkata
-    fixed_utc_now = datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc)
-
-    class _FrozenDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
-
-    monkeypatch.setenv("APP_TIMEZONE", "UTC")
-    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+    freeze_utc_now(datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc))
 
     domain = client.post(
         "/domains",
@@ -553,7 +545,7 @@ def test_dashboard_and_analytics_respect_x_timezone_and_allow_as_of_override(
     domain_id = domain["domain_id"]
 
     ist_headers = {**alice["headers"], "X-Timezone": "Asia/Kolkata"}
-    bad_tz_headers = {**alice["headers"], "X-Timezone": "Mars/Olympus_Mons"}
+    unknown_tz_headers = {**alice["headers"], "X-Timezone": "Etc/Unknown"}
 
     # Dashboard without as_of resolves today from X-Timezone (2026-12-31)
     dash_ist = client.get("/dashboard", headers=ist_headers)
@@ -572,9 +564,16 @@ def test_dashboard_and_analytics_respect_x_timezone_and_allow_as_of_override(
     assert analytics_ist.status_code == 200
     assert analytics_ist.json()["evaluation_cutoff"] == "2026-12-30"
 
-    # Invalid X-Timezone returns 422 INVALID_TIMEZONE
-    for path in ("/dashboard", f"/domains/{domain_id}/analytics"):
-        resp = client.get(path, headers=bad_tz_headers)
-        assert resp.status_code == 422
-        assert resp.json()["code"] == "INVALID_TIMEZONE"
+    # Unrecognized X-Timezone falls back cleanly to APP_TIMEZONE (UTC 2026-12-30) and never breaks explicit as_of
+    dash_fallback = client.get("/dashboard", headers=unknown_tz_headers)
+    assert dash_fallback.status_code == 200
+    assert dash_fallback.json()["as_of"] == "2026-12-30"
+
+    dash_fallback_explicit = client.get("/dashboard?as_of=2026-12-31", headers=unknown_tz_headers)
+    assert dash_fallback_explicit.status_code == 200
+    assert dash_fallback_explicit.json()["as_of"] == "2026-12-31"
+
+    analytics_fallback = client.get(f"/domains/{domain_id}/analytics", headers=unknown_tz_headers)
+    assert analytics_fallback.status_code == 200
+    assert analytics_fallback.json()["evaluation_cutoff"] == "2026-12-29"
 

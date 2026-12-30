@@ -388,20 +388,12 @@ def test_put_domain_result_concurrent_modification_returns_409(
 
 
 def test_tracking_write_routes_respect_x_timezone_across_midnight(
-    client, alice, monkeypatch
+    client, alice, freeze_utc_now
 ):
     from datetime import datetime, timezone
 
     # 2026-12-30 18:46 UTC == 2026-12-31 00:16 Asia/Kolkata (12:16 AM IST)
-    fixed_utc_now = datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc)
-
-    class _FrozenDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
-
-    monkeypatch.setenv("APP_TIMEZONE", "UTC")
-    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+    freeze_utc_now(datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc))
 
     domain = client.post(
         "/domains",
@@ -419,7 +411,8 @@ def test_tracking_write_routes_respect_x_timezone_across_midnight(
     ist_today = "2026-12-31"
     ist_tomorrow = "2027-01-01"
     ist_headers = {**alice["headers"], "X-Timezone": "Asia/Kolkata"}
-    bad_tz_headers = {**alice["headers"], "X-Timezone": "Mars/Olympus_Mons"}
+    calcutta_headers = {**alice["headers"], "X-Timezone": "Asia/Calcutta"}
+    unknown_tz_headers = {**alice["headers"], "X-Timezone": "Etc/Unknown"}
 
     # Without X-Timezone (UTC fallback sees 2026-12-30), 2026-12-31 is rejected as future
     assert (
@@ -452,6 +445,15 @@ def test_tracking_write_routes_respect_x_timezone_across_midnight(
     assert notes_resp.status_code == 200
     assert notes_resp.json()["notes"] == "Logged at 12:16 AM IST"
 
+    # Legacy IANA alias Asia/Calcutta (emitted by Chrome/Edge on Windows/Android) also succeeds
+    calcutta_notes = client.put(
+        f"/days/{ist_today}",
+        headers=calcutta_headers,
+        json={"notes": "Logged from Asia/Calcutta"},
+    )
+    assert calcutta_notes.status_code == 200
+    assert calcutta_notes.json()["notes"] == "Logged from Asia/Calcutta"
+
     log_resp = client.put(
         f"/tasks/{task_id}/logs/{ist_today}",
         headers=ist_headers,
@@ -478,32 +480,30 @@ def test_tracking_write_routes_respect_x_timezone_across_midnight(
         assert resp.status_code == 422
         assert resp.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
 
-    # Invalid X-Timezone returns 422 INVALID_TIMEZONE across all write routes
-    for path, payload in (
-        (f"/days/{ist_today}", {"notes": "Bad tz"}),
-        (f"/tasks/{task_id}/logs/{ist_today}", {"completed": True}),
-        (f"/days/{ist_today}/domains/{domain_id}/result", {"mvd_status": False}),
-    ):
-        resp = client.put(path, headers=bad_tz_headers, json=payload)
-        assert resp.status_code == 422
-        assert resp.json()["code"] == "INVALID_TIMEZONE"
+    # Unrecognized X-Timezone falls back cleanly to APP_TIMEZONE (UTC 2026-12-30) instead of locking out requests
+    fallback_ok = client.put(
+        "/days/2026-12-30",
+        headers=unknown_tz_headers,
+        json={"notes": "Fallback UTC today"},
+    )
+    assert fallback_ok.status_code == 200
+
+    fallback_future = client.put(
+        f"/days/{ist_today}",
+        headers=unknown_tz_headers,
+        json={"notes": "Future in UTC fallback"},
+    )
+    assert fallback_future.status_code == 422
+    assert fallback_future.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
 
 
 def test_tracking_write_routes_reject_utc_next_day_for_west_of_utc_timezone(
-    client, alice, monkeypatch
+    client, alice, freeze_utc_now
 ):
     from datetime import datetime, timezone
 
     # 2026-12-31 03:00 UTC == 2026-12-30 22:00 America/New_York (10:00 PM EST)
-    fixed_utc_now = datetime(2026, 12, 31, 3, 0, tzinfo=timezone.utc)
-
-    class _FrozenDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
-
-    monkeypatch.setenv("APP_TIMEZONE", "UTC")
-    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+    freeze_utc_now(datetime(2026, 12, 31, 3, 0, tzinfo=timezone.utc))
 
     ny_headers = {**alice["headers"], "X-Timezone": "America/New_York"}
 

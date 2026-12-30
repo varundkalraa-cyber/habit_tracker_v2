@@ -121,3 +121,21 @@ def db_session(db_engine):
     )
     with test_session_local() as session:
         yield session
+
+
+@pytest.fixture()
+def freeze_utc_now(monkeypatch):
+    def _freeze(utc_now: datetime, *, app_timezone: str = "UTC") -> None:
+        class _FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return (
+                    utc_now.astimezone(tz)
+                    if tz is not None
+                    else utc_now.replace(tzinfo=None)
+                )
+
+        monkeypatch.setenv("APP_TIMEZONE", app_timezone)
+        monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+
+    return _freeze

@@ -136,10 +136,13 @@ def test_get_today_accepts_explicit_timezone_override():
 
     today_east = get_today(utc_settings, timezone_name="Pacific/Kiritimati")
     today_west = get_today(utc_settings, timezone_name="Pacific/Pago_Pago")
+    today_kolkata = get_today(utc_settings, timezone_name="Asia/Kolkata")
+    today_calcutta = get_today(utc_settings, timezone_name="Asia/Calcutta")
     today_blank = get_today(utc_settings, timezone_name="   ")
 
     assert today_east == datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
     assert today_west == datetime.now(ZoneInfo("Pacific/Pago_Pago")).date()
+    assert today_calcutta == today_kolkata
     assert today_east > today_west
     assert today_blank == datetime.now(ZoneInfo("UTC")).date()
 

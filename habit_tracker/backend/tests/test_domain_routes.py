@@ -654,19 +654,11 @@ def test_one_off_task_appears_only_on_active_from_date_while_recurring_persists(
     assert converted_active.json()["is_active"] is True
 
 
-def test_task_routes_respect_x_timezone_across_midnight(client, alice, monkeypatch):
+def test_task_routes_respect_x_timezone_across_midnight(client, alice, freeze_utc_now):
     from datetime import datetime, timezone
 
     # 2026-12-30 18:46 UTC == 2026-12-31 00:16 Asia/Kolkata
-    fixed_utc_now = datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc)
-
-    class _FrozenDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed_utc_now.astimezone(tz) if tz is not None else fixed_utc_now.replace(tzinfo=None)
-
-    monkeypatch.setenv("APP_TIMEZONE", "UTC")
-    monkeypatch.setattr("app.config.datetime", _FrozenDateTime)
+    freeze_utc_now(datetime(2026, 12, 30, 18, 46, tzinfo=timezone.utc))
 
     domain = client.post(
         "/domains",
@@ -676,7 +668,7 @@ def test_task_routes_respect_x_timezone_across_midnight(client, alice, monkeypat
     domain_id = domain["domain_id"]
 
     ist_headers = {**alice["headers"], "X-Timezone": "Asia/Kolkata"}
-    bad_tz_headers = {**alice["headers"], "X-Timezone": "Mars/Olympus_Mons"}
+    unknown_tz_headers = {**alice["headers"], "X-Timezone": "Etc/Unknown"}
 
     # Yesterday's one-off task (2026-12-30 in IST)
     yday_one_off = client.post(
@@ -730,16 +722,21 @@ def test_task_routes_respect_x_timezone_across_midnight(client, alice, monkeypat
         "IST default one-off",
     ]
 
-    # Invalid X-Timezone returns 422 INVALID_TIMEZONE on both POST and GET
-    bad_post = client.post(
+    # Unrecognized X-Timezone falls back cleanly to APP_TIMEZONE (UTC 2026-12-30) instead of failing
+    fallback_post = client.post(
         f"/domains/{domain_id}/tasks",
-        headers=bad_tz_headers,
-        json={"description": "Bad tz task"},
+        headers=unknown_tz_headers,
+        json={"description": "Fallback tz task"},
     )
-    assert bad_post.status_code == 422
-    assert bad_post.json()["code"] == "INVALID_TIMEZONE"
+    assert fallback_post.status_code == 201
+    assert fallback_post.json()["active_from"] == "2026-12-30"
 
-    bad_get = client.get(f"/domains/{domain_id}/tasks", headers=bad_tz_headers)
-    assert bad_get.status_code == 422
-    assert bad_get.json()["code"] == "INVALID_TIMEZONE"
+    fallback_get = client.get(f"/domains/{domain_id}/tasks", headers=unknown_tz_headers)
+    assert fallback_get.status_code == 200
+    assert [t["description"] for t in fallback_get.json()] == [
+        "Yesterday one-off",
+        "IST explicit one-off",
+        "IST default one-off",
+        "Fallback tz task",
+    ]
 

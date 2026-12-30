@@ -15,7 +15,7 @@ from app.services.auth_service import (
     VerifiedSupabaseClaims,
     get_or_provision_user,
 )
-from app.services.exceptions import DomainValidationError, UnauthorizedError
+from app.services.exceptions import UnauthorizedError
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -70,5 +70,5 @@ def get_request_today(
 ) -> date:
     try:
         return get_today(timezone_name=x_timezone)
-    except ValueError as exc:
-        raise DomainValidationError("INVALID_TIMEZONE", str(exc)) from exc
+    except ValueError:
+        return get_today()

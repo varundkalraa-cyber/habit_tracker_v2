@@ -592,3 +592,26 @@ def test_create_task_active_from_defaults_backfill_and_rejects_future(db_session
         )
     assert exc_info.value.status_code == 422
     assert exc_info.value.code == "FUTURE_DATE_NOT_ALLOWED"
+
+    # Injected today overrides server clock for both default and future validation
+    injected_today = date(2026, 12, 31)
+    injected_default = create_task(
+        db_session,
+        user_id=alice.user_id,
+        domain_id=domain.domain_id,
+        description="Injected today task",
+        today=injected_today,
+    )
+    assert injected_default.active_from == injected_today
+
+    with pytest.raises(DomainValidationError) as injected_exc:
+        create_task(
+            db_session,
+            user_id=alice.user_id,
+            domain_id=domain.domain_id,
+            description="Injected future task",
+            active_from=date(2027, 1, 1),
+            today=injected_today,
+        )
+    assert injected_exc.value.status_code == 422
+    assert injected_exc.value.code == "FUTURE_DATE_NOT_ALLOWED"
