@@ -4,7 +4,7 @@ Rules checked during code review alongside `docs/GLOSSARY.md` and `docs/adr/`.
 
 ## State-Transition Invariants Across All Entrypoints
 
-Every domain invariant on `Domain`, `Task`, `DailyLog`, or `DomainResult` must hold across **all** write entrypoints (`POST`, `PATCH`, `DELETE`), not just the primary action route. Verify new or changed invariants at the HTTP route seam (`habit_tracker/backend/tests/test_*_routes.py`) in addition to service tests.
+Every domain invariant on `Domain`, `Task`, `DailyLog`, or `DomainResult` must hold across **all** write entrypoints (`POST`, `PUT`, `PATCH`, `DELETE`), not just the primary action route. Date-sensitive routes must inject `Depends(get_request_today)` rather than calling bare `get_today()`. Verify new or changed invariants at the HTTP route seam (`habit_tracker/backend/tests/test_*_routes.py`) in addition to service tests.
 
 ## Glossary Alignment
 
